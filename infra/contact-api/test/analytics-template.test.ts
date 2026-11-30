@@ -227,6 +227,17 @@ describe("demo analytics infrastructure", () => {
     expect(block(template, "AnalyticsHttpApi")).not.toContain("/analytics/summary");
   });
 
+  it("does not declare the undeployed visitor activity function", () => {
+    expect(template).not.toContain("\n  AnalyticsActivityFunction:");
+    expect(template).not.toContain("\n          /analytics/visitors:");
+    expect(template).not.toContain("\n          /analytics/page-views:");
+    expect(template).not.toContain("analytics-activity-dist/");
+    expect(block(template, "AnalyticsIngestFunction")).toContain(
+      "s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448",
+    );
+    expect(block(template, "AnalyticsMeasureFunction")).toContain('AGGREGATE_MEASUREMENT_ENABLED: "false"');
+  });
+
   it("removes analytics from production and leaves contact and admin resources in place", () => {
     const production = renderContactTemplate(template, "prod");
     for (const name of [
@@ -254,6 +265,12 @@ describe("demo analytics infrastructure", () => {
       "occasionfun-co-uk-demo-analytics-report",
       "analytics-report-dist/",
       "/analytics/summary",
+      "AnalyticsActivity",
+      "occasionfun-co-uk-demo-analytics-activity",
+      "analytics-activity-dist/",
+      "DeployAdminActivity",
+      "/analytics/visitors",
+      "/analytics/page-views",
       "087bcd8fc88fe771071d57216dbbe448",
       "aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27",
     ]) {

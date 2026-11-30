@@ -91,12 +91,20 @@ const ADMIN_INVOKE_PERMISSIONS = [
   "AdminEnquiryReadInvokePermission",
   "AdminEnquiryReviewInvokePermission",
   "AdminEnquirySummaryInvokePermission",
+  "MarketingAllowlistPostPermission",
+  "MarketingWorkspaceGetPermission",
+  "MarketingWorkspacePostPermission",
+  "MarketingConnectionTestPermission",
+  "MarketingSenderPostPermission",
+  "MarketingSendersPostPermission",
+  "MarketingSettingsGetPermission",
+  "MarketingSettingsPostPermission",
+  "MarketingTestEmailPermission",
 ];
 
 const ANALYTICS_COLLECT_PERMISSION = "AnalyticsIngestFunctionPostCollectPermission";
 const ANALYTICS_MEASURE_PERMISSION = "AnalyticsMeasureFunctionPostMeasurePermission";
 const ANALYTICS_REPORT_PERMISSION = "AnalyticsReportFunctionGetSummaryPermission";
-
 function invokePermissions(source: string): { name: string; body: string }[] {
   const blocks = source.replace(/\r\n/g, "\n").split(/\n {2}(?=[A-Z])/);
   return blocks
@@ -148,9 +156,26 @@ describe("admin API default protection", () => {
           !isAdminApiPermission(permission) &&
           permission.name !== ANALYTICS_COLLECT_PERMISSION &&
           permission.name !== ANALYTICS_MEASURE_PERMISSION &&
-          permission.name !== ANALYTICS_REPORT_PERMISSION,
+          permission.name !== ANALYTICS_REPORT_PERMISSION &&
+          permission.name !== "MarketingMailInvokePermission" &&
+          permission.name !== "MarketingSchedulePermission" &&
+          permission.name !== "MarketingPublicUnsubscribePermission",
       ),
     ).toEqual([]);
+    const scheduleInvoke = permissions.find((permission) => permission.name === "MarketingSchedulePermission");
+    expect(scheduleInvoke?.body).toContain("Principal: events.amazonaws.com");
+    expect(scheduleInvoke?.body).toContain("SourceArn: !GetAtt MarketingScheduleRule.Arn");
+    expect(scheduleInvoke?.body).not.toContain("Principal: \"*\"");
+    const unsubscribeInvoke = permissions.find((permission) => permission.name === "MarketingPublicUnsubscribePermission");
+    expect(unsubscribeInvoke?.body).toContain("Principal: apigateway.amazonaws.com");
+    expect(unsubscribeInvoke?.body).toContain("${MarketingPublicHttpApi}");
+    expect(unsubscribeInvoke?.body).toContain("GET/u/*");
+    expect(unsubscribeInvoke?.body).not.toContain("${AdminHttpApi}");
+    const mailInvoke = permissions.find((permission) => permission.name === "MarketingMailInvokePermission");
+    expect(mailInvoke?.body).toContain("FunctionName: !Ref MarketingMailFunction");
+    expect(mailInvoke?.body).toContain("Principal: !GetAtt AdminApiRole.Arn");
+    expect(mailInvoke?.body).not.toContain("apigateway.amazonaws.com");
+    expect(mailInvoke?.body).not.toContain("Principal: \"*\"");
     for (const permission of adminPermissions) {
       expect(permission.body).toContain("Action: lambda:InvokeFunction");
       expect(permission.body).toContain("Principal: apigateway.amazonaws.com");
@@ -171,7 +196,14 @@ describe("admin API default protection", () => {
     expect(template).not.toContain("occasionfun-cloudformation-production");
     const roles = template.split("Type: AWS::IAM::Role").slice(1);
     for (const role of roles) {
-      expect(role.slice(0, role.indexOf("Type: AWS::"))).not.toContain("lambda:InvokeFunction");
+      const body = role.slice(0, role.indexOf("Type: AWS::"));
+      if (body.includes("RoleName: occasionfun-co-uk-demo-admin-api")) {
+        expect(body).toContain("lambda:InvokeFunction");
+        expect(body).toContain("!GetAtt MarketingMailFunction.Arn");
+        expect(body).not.toContain('Resource: "*"');
+      } else {
+        expect(body).not.toContain("lambda:InvokeFunction");
+      }
     }
   });
 
@@ -233,5 +265,11 @@ describe("admin API default protection", () => {
     expect(body).not.toContain("POST/analytics/measure");
     expect(body).not.toContain("/*/");
     expect(unprotectedRoutes(template.replace(/\r\n/g, "\n"))).toEqual([]);
+  });
+
+  it("does not grant an activity Lambda any admin route", () => {
+    expect(template).not.toContain("AnalyticsActivityFunction");
+    expect(template).not.toContain("GET/analytics/visitors");
+    expect(template).not.toContain("GET/analytics/page-views");
   });
 });

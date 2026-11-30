@@ -19,7 +19,11 @@ export const PRESERVED_DEMO_ANALYTICS_IDS = [
 export const COLLECTOR_CODE_URI =
   "s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448";
 
-const DEMO_ROUTES = ["/analytics/collect", "/analytics/measure", "/analytics/summary"];
+const DEMO_ROUTES = [
+  "/analytics/collect",
+  "/analytics/measure",
+  "/analytics/summary",
+];
 
 const PRODUCTION_OMISSIONS = [
   ...PRESERVED_DEMO_ANALYTICS_IDS,
@@ -32,6 +36,9 @@ const PRODUCTION_OMISSIONS = [
   "occasionfun-co-uk-demo-analytics-report",
   "analytics-measure-dist/",
   "analytics-report-dist/",
+  "analytics-activity-dist/",
+  "occasionfun-co-uk-demo-analytics-activity",
+  "DeployAdminActivity",
   COLLECTOR_CODE_URI,
 ];
 
@@ -87,6 +94,15 @@ export function assertDemoAnalyticsTemplate(template, label = "Demo template") {
   const collect = routeWindow(template, "/analytics/collect");
   if (collect && !collect.includes("AnalyticsIngestFunction")) {
     errors.push(`${label} does not integrate POST /analytics/collect with AnalyticsIngestFunction.`);
+  }
+  for (const route of ["/analytics/visitors", "/analytics/page-views"]) {
+    const window = routeWindow(template, route);
+    if (window && !window.includes("AdminAccessTokenAuthorizer")) {
+      errors.push(`${label} does not keep Cognito authorization on GET ${route}.`);
+    }
+    if (window && !window.includes("AnalyticsActivityFunction")) {
+      errors.push(`${label} does not integrate GET ${route} with AnalyticsActivityFunction.`);
+    }
   }
   const flags = measurementFlag(template);
   if (flags.length !== 1 || flags[0] !== "false") {

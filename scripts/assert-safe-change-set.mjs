@@ -55,11 +55,59 @@ export const ANALYTICS_UPDATE_ADDITIONS = [
   "AnalyticsReportFunctionGetSummaryPermission",
 ];
 
+/**
+ * Demo updates may add the marketing settings table and its invoke permissions.
+ * Production updates never add them. The list has no wildcards.
+ * MarketingPublicHttpApiApiGatewayDefaultStage is emitted by SAM for StageName $default.
+ */
+export const MARKETING_UPDATE_ADDITIONS = [
+  "MarketingSettingsTable",
+  "MarketingSettingsGetPermission",
+  "MarketingSettingsPostPermission",
+  "MarketingConnectionTestPermission",
+  "MarketingTestEmailPermission",
+  "MarketingSendersPostPermission",
+  "MarketingSenderPostPermission",
+  "MarketingAllowlistPostPermission",
+  "MarketingCredentialTable",
+  "MarketingRateLimitTable",
+  "MarketingMailLogGroup",
+  "MarketingMailRole",
+  "MarketingMailFunction",
+  "MarketingMailInvokePermission",
+  "MarketingWorkspaceGetPermission",
+  "MarketingWorkspacePostPermission",
+  "MarketingDirectoryTable",
+  "MarketingCampaignTable",
+  "MarketingSendDeadLetterQueue",
+  "MarketingSendQueue",
+  "MarketingSendLogGroup",
+  "MarketingSendRole",
+  "MarketingSendFunction",
+  "MarketingSendEventSource",
+  "MarketingScheduleLogGroup",
+  "MarketingScheduleRole",
+  "MarketingScheduleFunction",
+  "MarketingScheduleRule",
+  "MarketingSchedulePermission",
+  "MarketingUnsubscribeLogGroup",
+  "MarketingUnsubscribeRole",
+  "MarketingUnsubscribeFunction",
+  "MarketingPublicHttpApi",
+  "MarketingPublicHttpApiApiGatewayDefaultStage",
+  "MarketingPublicUnsubscribePermission",
+];
+
 const adminAdditions = new Set(ADMIN_UPDATE_ADDITIONS);
 const analyticsAdditions = new Set(ANALYTICS_UPDATE_ADDITIONS);
+const marketingAdditions = new Set(MARKETING_UPDATE_ADDITIONS);
 
 function analyticsAdditionsAllowed(environment, analyticsDeployment) {
   return environment === "demo" && analyticsDeployment === "enabled";
+}
+
+function marketingAdditionsAllowed(environment) {
+  return environment === "demo";
 }
 
 /**
@@ -77,6 +125,9 @@ export function findUnsafeChanges(changes, { mode, environment = "", analyticsDe
   const allowedAdditions = new Set(adminAdditions);
   if (analyticsAdditionsAllowed(environment, analyticsDeployment)) {
     for (const logicalId of analyticsAdditions) allowedAdditions.add(logicalId);
+  }
+  if (marketingAdditionsAllowed(environment)) {
+    for (const logicalId of marketingAdditions) allowedAdditions.add(logicalId);
   }
   const findings = [];
   for (const change of changes ?? []) {

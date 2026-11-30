@@ -79,7 +79,33 @@ describe("contact API environments", () => {
       template.indexOf("  ContactHttpApi:"),
     );
     expect(retryRule).not.toMatch(/Type:\s*AWS::Lambda::Permission/);
-    expect(template.match(/Type:\s*AWS::Lambda::Permission/g)).toHaveLength(9);
+    const lambdaPermissions = [
+      "AdminAuthorizerInvokePermission",
+      "AdminApiInvokePermission",
+      "AdminEnquiryListInvokePermission",
+      "AdminEnquirySummaryInvokePermission",
+      "AdminEnquiryReadInvokePermission",
+      "AdminEnquiryReviewInvokePermission",
+      "AnalyticsReportFunctionGetSummaryPermission",
+      "AnalyticsIngestFunctionPostCollectPermission",
+      "AnalyticsMeasureFunctionPostMeasurePermission",
+      "MarketingSettingsGetPermission",
+      "MarketingSettingsPostPermission",
+      "MarketingConnectionTestPermission",
+      "MarketingTestEmailPermission",
+      "MarketingSendersPostPermission",
+      "MarketingSenderPostPermission",
+      "MarketingAllowlistPostPermission",
+      "MarketingMailInvokePermission",
+      "MarketingWorkspaceGetPermission",
+      "MarketingWorkspacePostPermission",
+      "MarketingSchedulePermission",
+      "MarketingPublicUnsubscribePermission",
+    ];
+    expect(template.match(/Type:\s*AWS::Lambda::Permission/g)).toHaveLength(lambdaPermissions.length);
+    for (const logicalId of lambdaPermissions) {
+      expect(template).toContain(`${logicalId}:`);
+    }
     expect(template).not.toMatch(/Type:\s*Schedule\b/);
     expect(template).not.toContain("GHXjmJNlS8ce");
     expect(template).toContain("ScheduleExpression: rate(5 minutes)");
@@ -178,7 +204,8 @@ describe("contact API environments", () => {
 
   it("creates the API Gateway and retry schedule inside the stack", () => {
     expect(template).not.toContain("0e6zpkvbkj");
-    expect(template.match(/Type: AWS::Serverless::HttpApi/g)).toHaveLength(3);
+    expect(template.match(/Type: AWS::Serverless::HttpApi/g)).toHaveLength(4);
+    expect(template).toContain("MarketingPublicHttpApi:");
     expect(template).toContain("ApiId: !Ref ContactHttpApi");
     expect(template).not.toMatch(/Type:\s*Schedule\b/);
     expect(template).toContain("ScheduleExpression: rate(5 minutes)");
@@ -327,9 +354,31 @@ describe("contact API environments", () => {
     expect(resources).toContain("dynamodb:GetItem");
     expect(resources).toContain("dynamodb:UpdateItem");
     expect(resources).toContain("LEADS_TABLE_NAME: !Ref LeadsTable");
+    expect(resources).toContain("MARKETING_TABLE_NAME: !Ref MarketingSettingsTable");
     expect(resources).not.toContain("dynamodb:Scan");
-    expect(resources).not.toContain("dynamodb:PutItem");
-    expect(resources).not.toContain("dynamodb:DeleteItem");
+    const leadsPolicy = resources.slice(
+      resources.indexOf("PolicyName: existing-leads-enquiries"),
+      resources.indexOf("PolicyName: marketing-settings"),
+    );
+    expect(leadsPolicy).not.toContain("dynamodb:PutItem");
+    expect(leadsPolicy).not.toContain("dynamodb:DeleteItem");
+    const marketingPolicy = resources.slice(
+      resources.indexOf("PolicyName: marketing-settings"),
+      resources.indexOf("PolicyName: marketing-credential-write"),
+    );
+    expect(marketingPolicy).toContain("dynamodb:PutItem");
+    expect(marketingPolicy).toContain("!GetAtt MarketingSettingsTable.Arn");
+    expect(marketingPolicy).not.toContain("MarketingCredentialTable");
+    expect(marketingPolicy).not.toContain("LeadsTable");
+    expect(marketingPolicy).not.toContain("secretsmanager");
+    const credentialPolicy = resources.slice(
+      resources.indexOf("PolicyName: marketing-credential-write"),
+      resources.indexOf("PolicyName: marketing-mail-invoke"),
+    );
+    expect(credentialPolicy).toContain("dynamodb:PutItem");
+    expect(credentialPolicy).not.toContain("dynamodb:GetItem");
+    expect(credentialPolicy).toContain("!GetAtt MarketingCredentialTable.Arn");
+    expect(credentialPolicy).not.toContain("LeadsTable");
     expect(resources).not.toContain("AWS::DynamoDB::Table");
     expect(resources).not.toContain("SmtpSecretArn");
     const production = renderContactTemplate(template, "prod");
@@ -340,6 +389,15 @@ describe("contact API environments", () => {
     expect(production).not.toContain("DeployAdminIdentity");
     expect(production).not.toContain("DeployAdminApi");
     expect(production).not.toContain("admin-dist/");
+    expect(production).not.toContain("MarketingSettingsTable");
+    expect(production).not.toContain("occasionfun-co-uk-demo-marketing-settings");
+    expect(production).not.toContain("/marketing/settings");
+    expect(production).not.toContain("MarketingCredentialTable");
+    expect(production).not.toContain("MarketingRateLimitTable");
+    expect(production).not.toContain("MarketingMailFunction");
+    expect(production).not.toContain("occasionfun-co-uk-demo-marketing-mail");
+    expect(production).not.toContain("MARKETING_CREDENTIAL_TABLE_NAME");
+    expect(production).not.toContain("MARKETING_MAIL_FUNCTION_NAME");
     expect(production).not.toContain("nodejs22.x");
     expect(production).not.toContain("SourceAccount");
     expect(production).not.toContain("DeletionProtection");

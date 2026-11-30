@@ -129,6 +129,25 @@ jobs:
           node scripts/assert-demo-analytics-template.mjs --template infra/contact-api/template.yaml
           node scripts/assert-demo-analytics-template.mjs --template infra/contact-api/template.demo.yaml
           node scripts/assert-demo-analytics-template.mjs --template infra/contact-api/.aws-sam/build/template.yaml
+          test -f infra/contact-api/admin-dist/handler.js
+          test -f infra/contact-api/admin-dist/mail.js
+          test -f infra/contact-api/admin-dist/send.js
+          test -f infra/contact-api/admin-dist/schedule.js
+          test -f infra/contact-api/admin-dist/unsubscribe.js
+          test -f infra/contact-api/.aws-sam/build/AdminApiFunction/handler.js
+          test -f infra/contact-api/.aws-sam/build/MarketingMailFunction/mail.js
+          grep -q "Handler: handler.api" infra/contact-api/.aws-sam/build/template.yaml
+          grep -q "Handler: mail.handler" infra/contact-api/.aws-sam/build/template.yaml
+          grep -q "api: () => api" infra/contact-api/.aws-sam/build/AdminApiFunction/handler.js
+          grep -q "handler: () => handler" infra/contact-api/.aws-sam/build/MarketingMailFunction/mail.js
+          if ! cmp -s infra/contact-api/admin-dist/handler.js infra/contact-api/.aws-sam/build/AdminApiFunction/handler.js; then
+            echo "Admin API artifact does not match the staged admin bundle."
+            exit 1
+          fi
+          if ! cmp -s infra/contact-api/admin-dist/mail.js infra/contact-api/.aws-sam/build/MarketingMailFunction/mail.js; then
+            echo "Marketing mail artifact does not match the staged mail bundle."
+            exit 1
+          fi
 
       - name: SAM validate retained demo permission template
         working-directory: infra/contact-api
@@ -281,7 +300,25 @@ jobs:
           test -f .aws-sam/build/template.yaml
           test -f dist/handler.js
           test -f admin-dist/handler.js
+          test -f admin-dist/mail.js
+          test -f admin-dist/send.js
+          test -f admin-dist/schedule.js
+          test -f admin-dist/unsubscribe.js
           test -f analytics-dist/handler.js
+          test -f .aws-sam/build/AdminApiFunction/handler.js
+          test -f .aws-sam/build/MarketingMailFunction/mail.js
+          grep -q "Handler: handler.api" .aws-sam/build/template.yaml
+          grep -q "Handler: mail.handler" .aws-sam/build/template.yaml
+          grep -q "api: () => api" .aws-sam/build/AdminApiFunction/handler.js
+          grep -q "handler: () => handler" .aws-sam/build/MarketingMailFunction/mail.js
+          if ! cmp -s admin-dist/handler.js .aws-sam/build/AdminApiFunction/handler.js; then
+            echo "Admin API artifact does not match the staged admin bundle."
+            exit 1
+          fi
+          if ! cmp -s admin-dist/mail.js .aws-sam/build/MarketingMailFunction/mail.js; then
+            echo "Marketing mail artifact does not match the staged mail bundle."
+            exit 1
+          fi
           test -f analytics-measure-dist/measure.js
           test -f .aws-sam/build/AnalyticsMeasureFunction/measure.js
           grep -F "s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448" .aws-sam/build/template.yaml

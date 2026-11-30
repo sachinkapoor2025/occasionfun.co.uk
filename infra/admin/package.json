@@ -5,17 +5,21 @@
   "type": "module",
   "description": "OccasionFun admin API foundation. HTTP API, Lambda authoriser, and protected health route. Not deployed.",
   "scripts": {
-    "build": "esbuild src/handler.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/handler.js --external:@aws-sdk/*",
+    "build": "esbuild src/handler.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/handler.js --external:@aws-sdk/* && esbuild src/marketing-mail-entry.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/mail.js --external:@aws-sdk/* && esbuild src/marketing-send-entry.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/send.js --external:@aws-sdk/* && esbuild src/marketing-schedule-entry.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/schedule.js --external:@aws-sdk/* && esbuild src/marketing-unsubscribe-entry.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/unsubscribe.js --external:@aws-sdk/*",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.906.0",
+    "@aws-sdk/client-lambda": "^3.1179.0",
+    "@aws-sdk/client-sqs": "^3.1179.0",
     "@aws-sdk/lib-dynamodb": "^3.906.0",
-    "aws-jwt-verify": "5.2.1"
+    "aws-jwt-verify": "5.2.1",
+    "nodemailer": "^10.5.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "@types/nodemailer": "^6.4.17",
     "esbuild": "^0.28.0",
     "jose": "^6.1.0",
     "typescript": "~5.9.3",

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../src/routes";
+import { api } from "../src/handler";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -14,6 +14,10 @@ function configured() {
 }
 
 describe("protected health route", () => {
+  it("exports a Node.js 24 handler with no callback argument", () => {
+    expect(api.length).toBeLessThanOrEqual(2);
+  });
+
   it("returns success only when the authoriser context grants admin", async () => {
     configured();
     vi.spyOn(console, "info").mockImplementation(() => undefined);

@@ -116,8 +116,12 @@ describe("demo admin identity template", () => {
     expect(adminResources).toContain("index/notification-due");
     expect(adminResources).toContain("LEADS_TABLE_NAME: !Ref LeadsTable");
     expect(adminResources).not.toContain("dynamodb:Scan");
-    expect(adminResources).not.toContain("dynamodb:PutItem");
-    expect(adminResources).not.toContain("dynamodb:DeleteItem");
+    const leadsPolicy = adminResources.slice(
+      adminResources.indexOf("PolicyName: existing-leads-enquiries"),
+      adminResources.indexOf("PolicyName: marketing-settings"),
+    );
+    expect(leadsPolicy).not.toContain("dynamodb:PutItem");
+    expect(leadsPolicy).not.toContain("dynamodb:DeleteItem");
     expect(adminResources).not.toContain("AWS::DynamoDB::Table");
     expect(adminResources).not.toContain("AdminAddUserToGroup");
     expect(adminResources).not.toContain("occasionfun.co.uk");

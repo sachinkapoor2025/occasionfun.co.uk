@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { enquiryStore } from "../src/enquiry-dynamo";
 import { type StoredEnquiry } from "../src/enquiries";
-import { api } from "../src/routes";
+import { api, handleAdminApi } from "../src/routes";
 
 const ID = "a".repeat(64);
 const NEXT = "b".repeat(64);
@@ -46,7 +46,7 @@ describe("enquiry routes", () => {
     const first = lead();
     const second = lead({ idempotencyKey: NEXT, name: "Grace Hopper" });
     const seen: unknown[] = [];
-    const result = await api(adminEvent("GET /enquiries", { queryStringParameters: { status: "pending", limit: "1" } }), {
+    const result = await handleAdminApi(adminEvent("GET /enquiries", { queryStringParameters: { status: "pending", limit: "1" } }), {
       count: async () => 0,
       list: async (query) => {
         seen.push(query);
@@ -64,7 +64,7 @@ describe("enquiry routes", () => {
     expect(body.cursor).toEqual(expect.any(String));
     expect(seen[0]).toMatchObject({ status: "pending", limit: 1 });
 
-    const next = await api(
+    const next = await handleAdminApi(
       adminEvent("GET /enquiries", { queryStringParameters: { status: "pending", cursor: body.cursor } }),
       {
         count: async () => 0,
@@ -85,7 +85,7 @@ describe("enquiry routes", () => {
 
   it("returns an empty page without inventing enquiries", async () => {
     configured();
-    const result = await api(adminEvent("GET /enquiries", { queryStringParameters: { status: "sent" } }), {
+    const result = await handleAdminApi(adminEvent("GET /enquiries", { queryStringParameters: { status: "sent" } }), {
       count: async () => 0,
       list: async () => ({ items: [] }),
       get: async () => null,
@@ -96,7 +96,7 @@ describe("enquiry routes", () => {
 
   it("rejects a non-admin before reading enquiries", async () => {
     configured();
-    const result = await api(
+    const result = await handleAdminApi(
       {
         routeKey: "GET /enquiries",
         queryStringParameters: { status: "pending" },
@@ -126,7 +126,7 @@ describe("enquiry routes", () => {
 
   it("rejects a missing authoriser context", async () => {
     configured();
-    const result = await api({
+    const result = await handleAdminApi({
       routeKey: "GET /enquiries",
       queryStringParameters: { status: "pending" },
       requestContext: { requestId: "req-open" },
@@ -136,7 +136,7 @@ describe("enquiry routes", () => {
 
   it("returns one enquiry with its full message", async () => {
     configured();
-    const result = await api(
+    const result = await handleAdminApi(
       adminEvent("GET /enquiries/{idempotencyKey}", { pathParameters: { idempotencyKey: ID } }),
       {
         count: async () => 0,
@@ -159,7 +159,7 @@ describe("enquiry routes", () => {
 
   it("returns stored delivery fields without the sending lock", async () => {
     configured();
-    const result = await api(
+    const result = await handleAdminApi(
       adminEvent("GET /enquiries/{idempotencyKey}", { pathParameters: { idempotencyKey: ID } }),
       {
         count: async () => 0,
@@ -186,7 +186,7 @@ describe("enquiry routes", () => {
 
   it("omits unsafe delivery values from the response", async () => {
     configured();
-    const result = await api(
+    const result = await handleAdminApi(
       adminEvent("GET /enquiries", { queryStringParameters: { status: "pending" } }),
       {
         count: async () => 0,
@@ -213,7 +213,7 @@ describe("enquiry routes", () => {
 
   it("rejects a non-admin detail request before reading the enquiry", async () => {
     configured();
-    const result = await api(
+    const result = await handleAdminApi(
       {
         routeKey: "GET /enquiries/{idempotencyKey}",
         pathParameters: { idempotencyKey: ID },
@@ -242,7 +242,7 @@ describe("enquiry routes", () => {
 
   it("reports a missing enquiry", async () => {
     configured();
-    const result = await api(
+    const result = await handleAdminApi(
       adminEvent("GET /enquiries/{idempotencyKey}", { pathParameters: { idempotencyKey: ID } }),
       {
         count: async () => 0,
@@ -257,7 +257,7 @@ describe("enquiry routes", () => {
   it("updates review status without changing the notification status", async () => {
     configured();
     const stored = lead();
-    const result = await api(
+    const result = await handleAdminApi(
       adminEvent("PATCH /enquiries/{idempotencyKey}", {
         pathParameters: { idempotencyKey: ID },
         body: JSON.stringify({ reviewStatus: "closed" }),
@@ -319,7 +319,7 @@ describe("enquiry routes", () => {
 
   it("counts real notification statuses for the dashboard", async () => {
     configured();
-    const result = await api(adminEvent("GET /enquiries/summary"), {
+    const result = await handleAdminApi(adminEvent("GET /enquiries/summary"), {
       count: async (status) => ({ pending: 2, sending: 0, sent: 5, failed: 1 })[status],
       list: async () => ({ items: [] }),
       get: async () => null,

@@ -10,6 +10,14 @@ import {
   type EnquiryStore,
 } from "./enquiries";
 import { jsonResult, logEvent, type HttpResult } from "./http";
+import {
+  marketingApi,
+  marketingDeps,
+  MarketingUnavailable,
+  matchMarketing,
+  type MarketingDeps,
+} from "./marketing-routes";
+import { matchWorkspace, workspaceApi, workspaceDeps, type WorkspaceDeps } from "./marketing-workspace";
 
 export type ApiEvent = {
   routeKey?: string;
@@ -21,20 +29,22 @@ export type ApiEvent = {
   requestContext?: {
     requestId?: string;
     http?: { method?: string; path?: string };
-    authorizer?: { lambda?: { hasAdmin?: unknown } };
+    authorizer?: { lambda?: { hasAdmin?: unknown; sub?: unknown } };
   };
 };
 
 type EnquiryRoute = (event: ApiEvent, store: EnquiryStore, requestId: string) => Promise<HttpResult>;
 
-export async function api(event: ApiEvent, store?: EnquiryStore): Promise<HttpResult>;
-export async function api(event: ApiEvent, store?: unknown): Promise<HttpResult>;
-export async function api(event: ApiEvent, store?: unknown): Promise<HttpResult> {
+export async function handleAdminApi(event: ApiEvent, store?: EnquiryStore, marketing?: MarketingDeps, workspace?: WorkspaceDeps): Promise<HttpResult>;
+export async function handleAdminApi(event: ApiEvent, store?: unknown, marketing?: MarketingDeps, workspace?: WorkspaceDeps): Promise<HttpResult>;
+export async function handleAdminApi(event: ApiEvent, store?: unknown, marketing?: MarketingDeps, workspace?: WorkspaceDeps): Promise<HttpResult> {
   const requestId = event.requestContext?.requestId ?? "unknown";
   const key = routeKey(event);
   const health = key === "GET /health";
   const enquiry = enquiryRoute(key);
-  if (!health && !enquiry) {
+  const marketingAction = matchMarketing(key);
+  const workspaceAction = matchWorkspace(key);
+  if (!health && !enquiry && !marketingAction && !workspaceAction) {
     logEvent({ requestId, route: key, status: 404, error: "not_found" });
     return jsonResult(404, { ok: false, error: "not_found", requestId });
   }
@@ -62,7 +72,11 @@ export async function api(event: ApiEvent, store?: unknown): Promise<HttpResult>
     return result;
   }
   try {
-    const result = await enquiry!(event, storeFor(store), requestId);
+    const result = workspaceAction
+      ? await workspaceApi(event, key, workspace ?? workspaceDeps(), requestId)
+      : marketingAction
+        ? await marketingApi(event, key, marketingDeps(marketing), requestId)
+        : await enquiry!(event, storeFor(store), requestId);
     logEvent({ requestId, route: key, status: result.statusCode });
     return result;
   } catch (error) {
@@ -70,8 +84,21 @@ export async function api(event: ApiEvent, store?: unknown): Promise<HttpResult>
       logEvent({ requestId, route: key, status: 503, error: "enquiry_unavailable" });
       return jsonResult(503, { ok: false, error: "enquiry_unavailable", requestId });
     }
+    if (error instanceof MarketingUnavailable) {
+      logEvent({ requestId, route: key, status: 503, error: "marketing_unavailable" });
+      return jsonResult(503, { ok: false, error: "marketing_unavailable", requestId });
+    }
     throw error;
   }
+}
+
+/**
+ * Lambda entry for handler.api. Node.js 24 rejects a handler with a callback
+ * argument, so this export has only the event and the Lambda context.
+ * Tests pass stores through handleAdminApi. The context is never a store.
+ */
+export function api(event: ApiEvent, _context?: unknown): Promise<HttpResult> {
+  return handleAdminApi(event);
 }
 
 function routeKey(event: ApiEvent): string {
