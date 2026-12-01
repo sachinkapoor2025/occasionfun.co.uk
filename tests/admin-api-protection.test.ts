@@ -91,6 +91,8 @@ const ADMIN_INVOKE_PERMISSIONS = [
   "AdminEnquiryReadInvokePermission",
   "AdminEnquiryReviewInvokePermission",
   "AdminEnquirySummaryInvokePermission",
+  "AdminConversationListInvokePermission",
+  "AdminConversationReadInvokePermission",
   "MarketingAllowlistPostPermission",
   "MarketingWorkspaceGetPermission",
   "MarketingWorkspacePostPermission",
@@ -157,6 +159,8 @@ describe("admin API default protection", () => {
           permission.name !== ANALYTICS_COLLECT_PERMISSION &&
           permission.name !== ANALYTICS_MEASURE_PERMISSION &&
           permission.name !== ANALYTICS_REPORT_PERMISSION &&
+          permission.name !== "AnalyticsActivityFunctionGetVisitorsPermission" &&
+          permission.name !== "AnalyticsActivityFunctionGetPageViewsPermission" &&
           permission.name !== "MarketingMailInvokePermission" &&
           permission.name !== "MarketingSchedulePermission" &&
           permission.name !== "MarketingPublicUnsubscribePermission" &&
@@ -281,9 +285,18 @@ describe("admin API default protection", () => {
     expect(unprotectedRoutes(template.replace(/\r\n/g, "\n"))).toEqual([]);
   });
 
-  it("does not grant an activity Lambda any admin route", () => {
-    expect(template).not.toContain("AnalyticsActivityFunction");
-    expect(template).not.toContain("GET/analytics/visitors");
-    expect(template).not.toContain("GET/analytics/page-views");
+  it("allows only the visitor activity routes to invoke the activity Lambda", () => {
+    const visitors = invokePermissions(template).find(
+      (permission) => permission.name === "AnalyticsActivityFunctionGetVisitorsPermission",
+    );
+    const pages = invokePermissions(template).find(
+      (permission) => permission.name === "AnalyticsActivityFunctionGetPageViewsPermission",
+    );
+    expect(visitors?.body).toContain("GET/analytics/visitors");
+    expect(visitors?.body).toContain("FunctionName: !Ref AnalyticsActivityFunction");
+    expect(visitors?.body).not.toContain("GET/analytics/page-views");
+    expect(pages?.body).toContain("GET/analytics/page-views");
+    expect(pages?.body).toContain("FunctionName: !Ref AnalyticsActivityFunction");
+    expect(pages?.body).not.toContain("GET/analytics/visitors");
   });
 });

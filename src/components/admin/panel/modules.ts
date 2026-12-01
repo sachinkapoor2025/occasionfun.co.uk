@@ -78,6 +78,6 @@ export const overviewCounts = [
   },
   {
     label: "Chatbot conversations",
-    detail: "No chatbot service is deployed, so there are no conversations to count.",
+    detail: "Saved chatbot conversations, including active chats and completed transcripts.",
   },
 ] as const;

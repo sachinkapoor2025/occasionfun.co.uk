@@ -860,6 +860,26 @@ Resources:
       SourceAccount: !Ref AWS::AccountId
       SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/PATCH/enquiries/*
 
+  AdminConversationListInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/conversations
+
+  AdminConversationReadInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/conversations/*
+
   AdminApiFunction:
     Type: AWS::Serverless::Function
     Condition: DeployAdminApi
@@ -979,7 +999,7 @@ Resources:
         openapi: "3.0.1"
         info:
           title: OccasionFun demo admin API
-          version: "1.0"
+          version: "1.1"
         # Root security is the default. A new path inherits the authoriser.
         # SAM's Auth.AuthorizerResultTtlInSeconds is not written into an HTTP
         # API unless an identity source is set, and an identity source would
@@ -1006,6 +1026,26 @@ Resources:
                 type: aws_proxy
                 httpMethod: POST
                 uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AnalyticsReportFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /analytics/visitors:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AnalyticsActivityFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /analytics/page-views:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AnalyticsActivityFunction.Arn}/invocations
                 timeoutInMillis: 15000
           /marketing/settings:
             get:
@@ -1087,6 +1127,26 @@ Resources:
                 uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
                 timeoutInMillis: 15000
             post:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /conversations:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /conversations/{conversationId}:
+            get:
               security:
                 - AdminAccessTokenAuthorizer: []
               x-amazon-apigateway-integration:
@@ -1474,6 +1534,90 @@ Resources:
         ThrottlingBurstLimit: 10
         ThrottlingRateLimit: 5
         DetailedMetricsEnabled: true
+
+  AnalyticsActivityLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAdminApi
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-analytics-activity
+      RetentionInDays: 30
+
+  AnalyticsActivityRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAdminApi
+    Properties:
+      RoleName: occasionfun-co-uk-demo-analytics-activity
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${AnalyticsActivityLogGroup.Arn}:*"
+        - PolicyName: visitor-activity-read
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource:
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-visitors/index/by-activity-day
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-page-views/index/by-event-day
+              - Effect: Allow
+                Action:
+                  - dynamodb:BatchGetItem
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-visitors
+
+  AnalyticsActivityFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAdminApi
+    DependsOn: AnalyticsActivityLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-analytics-activity
+      Role: !GetAtt AnalyticsActivityRole.Arn
+      Handler: activity.handler
+      Runtime: nodejs24.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      CodeUri: analytics-activity-dist/
+      Timeout: 15
+      Description: Read-only visitor days and page views for the demo admin API. No visitor identifiers in the response.
+      Environment:
+        Variables:
+          VISITORS_TABLE_NAME: occasionfun-co-uk-demo-visitors
+          PAGE_VIEWS_TABLE_NAME: occasionfun-co-uk-demo-page-views
+
+  AnalyticsActivityFunctionGetVisitorsPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AnalyticsActivityFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/analytics/visitors
+
+  AnalyticsActivityFunctionGetPageViewsPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AnalyticsActivityFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/analytics/page-views
   # END DEMO ANALYTICS RESOURCES
 
   # BEGIN DEMO MARKETING RESOURCES

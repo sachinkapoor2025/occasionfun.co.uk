@@ -156,6 +156,149 @@ export async function fetchEnquiries(
   return { status: "ok", ...result.value };
 }
 
+export const conversationFilters = ["all", "active", "completed", "pending", "sending", "sent", "failed"] as const;
+export type ConversationFilter = (typeof conversationFilters)[number];
+
+export type ConversationSummary = {
+  conversationId: string;
+  name: string;
+  email: string;
+  phone: string;
+  companyName: string | null;
+  status: "ACTIVE" | "COMPLETED";
+  notificationStatus: "NONE" | "PENDING" | "SENDING" | "SENT" | "FAILED";
+  closureReason: "MANUAL" | "INACTIVITY" | null;
+  createdAt: string;
+  closedAt: string | null;
+  updatedAt: string;
+  visitorMessageCount: number;
+};
+
+export type ConversationMessage = {
+  messageId: string;
+  role: "visitor" | "assistant";
+  content: string;
+  createdAt: string;
+  sequence: number;
+};
+
+export type ConversationDetail = ConversationSummary & {
+  messages: ConversationMessage[];
+  outboxStatus: "chat-outbox-pending" | "chat-outbox-publishing" | "chat-outbox-published" | null;
+};
+
+export type ConversationList =
+  | { status: "ok"; items: ConversationSummary[]; cursor: string | null }
+  | { status: "unauthorized" }
+  | { status: "forbidden" }
+  | { status: "unavailable" }
+  | { status: "unconfigured" }
+  | { status: "invalid_query" };
+
+export type ConversationResult =
+  | { status: "ok"; conversation: ConversationDetail }
+  | { status: "unauthorized" }
+  | { status: "forbidden" }
+  | { status: "unavailable" }
+  | { status: "unconfigured" }
+  | { status: "missing" };
+
+export async function fetchConversations(
+  accessToken: string,
+  query: { status: ConversationFilter; cursor?: string | null; from?: string; to?: string },
+): Promise<ConversationList> {
+  const parameters: Record<string, string> = { status: query.status };
+  if (query.cursor) parameters.cursor = query.cursor;
+  if (query.from && query.to) {
+    parameters.from = query.from;
+    parameters.to = query.to;
+  }
+  const result = await readJson(accessToken, "conversations", parameters, (body) => {
+    if (!body || typeof body !== "object") return null;
+    const record = body as Record<string, unknown>;
+    if (record.ok !== true || !Array.isArray(record.items)) return null;
+    if (record.cursor !== null && typeof record.cursor !== "string") return null;
+    const items = record.items.map(readConversationSummary).filter((item): item is ConversationSummary => item !== null);
+    if (items.length !== record.items.length) return null;
+    return { items, cursor: record.cursor };
+  });
+  if (!result.ok) return { status: result.status === "invalid_range" || result.status === "missing" ? "unavailable" : result.status };
+  return { status: "ok", ...result.value };
+}
+
+export async function fetchConversation(accessToken: string, id: string): Promise<ConversationResult> {
+  const result = await readJson(
+    accessToken,
+    `conversations/${encodeURIComponent(id)}`,
+    undefined,
+    (body) => {
+      if (!body || typeof body !== "object") return null;
+      return readConversationDetail((body as { conversation?: unknown }).conversation);
+    },
+    { notFound: true },
+  );
+  if (!result.ok) return { status: result.status === "invalid_range" ? "unavailable" : result.status };
+  return { status: "ok", conversation: result.value };
+}
+
+function readConversationSummary(value: unknown): ConversationSummary | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.conversationId !== "string" || typeof record.name !== "string") return null;
+  if (typeof record.email !== "string" || typeof record.phone !== "string") return null;
+  if (record.companyName !== null && typeof record.companyName !== "string") return null;
+  if (record.status !== "ACTIVE" && record.status !== "COMPLETED") return null;
+  if (!["NONE", "PENDING", "SENDING", "SENT", "FAILED"].includes(String(record.notificationStatus))) return null;
+  if (record.closureReason !== null && record.closureReason !== "MANUAL" && record.closureReason !== "INACTIVITY") return null;
+  if (typeof record.createdAt !== "string" || typeof record.updatedAt !== "string") return null;
+  if (record.closedAt !== null && typeof record.closedAt !== "string") return null;
+  if (typeof record.visitorMessageCount !== "number") return null;
+  return {
+    conversationId: record.conversationId,
+    name: record.name,
+    email: record.email,
+    phone: record.phone,
+    companyName: record.companyName,
+    status: record.status,
+    notificationStatus: record.notificationStatus as ConversationSummary["notificationStatus"],
+    closureReason: record.closureReason,
+    createdAt: record.createdAt,
+    closedAt: record.closedAt,
+    updatedAt: record.updatedAt,
+    visitorMessageCount: record.visitorMessageCount,
+  };
+}
+
+function readConversationDetail(value: unknown): ConversationDetail | null {
+  const summary = readConversationSummary(value);
+  if (!summary || !value || typeof value !== "object" || !Array.isArray((value as { messages?: unknown }).messages)) return null;
+  const messages: ConversationMessage[] = [];
+  for (const item of (value as { messages: unknown[] }).messages) {
+    if (!item || typeof item !== "object") return null;
+    const message = item as Record<string, unknown>;
+    if (typeof message.messageId !== "string" || typeof message.content !== "string" || typeof message.createdAt !== "string") return null;
+    if (message.role !== "visitor" && message.role !== "assistant") return null;
+    if (typeof message.sequence !== "number") return null;
+    messages.push({
+      messageId: message.messageId,
+      role: message.role,
+      content: message.content,
+      createdAt: message.createdAt,
+      sequence: message.sequence,
+    });
+  }
+  const outbox = (value as { outboxStatus?: unknown }).outboxStatus;
+  if (
+    outbox !== null &&
+    outbox !== "chat-outbox-pending" &&
+    outbox !== "chat-outbox-publishing" &&
+    outbox !== "chat-outbox-published"
+  ) {
+    return null;
+  }
+  return { ...summary, messages, outboxStatus: outbox };
+}
+
 export async function fetchEnquiry(accessToken: string, id: string): Promise<EnquiryResult> {
   const result = await readJson(
     accessToken,

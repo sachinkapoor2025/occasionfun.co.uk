@@ -70,11 +70,16 @@ export function VisitorsBoard({
     status: Exclude<BoardStatus, "loading">;
     visitors: VisitorActivity | null;
     pages: PageViewActivity | null;
+    todayVisitors: number | null;
+    todayPageViews: number | null;
   } | null>(null);
   const requestKey = [applied.start, applied.end, path, source, viewOffset, visitorOffset, reload].join("\u0000");
   const status: BoardStatus = fetched?.key === requestKey ? fetched.status : "loading";
   const visitors = fetched?.key === requestKey ? fetched.visitors : null;
   const pages = fetched?.key === requestKey ? fetched.pages : null;
+  const todayVisitors = fetched?.key === requestKey ? fetched.todayVisitors : null;
+  const todayPageViews = fetched?.key === requestKey ? fetched.todayPageViews : null;
+  const today = londonDate(clock);
   const choiceLabel = PERIOD_OPTIONS.find((option) => option.id === choice)?.label ?? "Last 7 days";
 
   useEffect(() => {
@@ -94,7 +99,14 @@ export function VisitorsBoard({
         ...(path ? { path } : {}),
         ...(source ? { source } : {}),
       };
-      const [visitorResult, pageResult] = await Promise.all([
+      const todayFilter: ActivityFilter = {
+        start: londonDate(clock),
+        end: londonDate(clock),
+        limit: 1,
+        ...(path ? { path } : {}),
+        ...(source ? { source } : {}),
+      };
+      const [visitorResult, pageResult, todayVisitorResult, todayPageResult] = await Promise.all([
         fetchVisitorActivity(access.token, {
           ...shared,
           ...(visitorOffset > 0 ? { offset: visitorOffset } : {}),
@@ -103,6 +115,8 @@ export function VisitorsBoard({
           ...shared,
           ...(viewOffset > 0 ? { offset: viewOffset } : {}),
         }),
+        fetchVisitorActivity(access.token, todayFilter),
+        fetchPageViewActivity(access.token, todayFilter),
       ]);
       if (cancelled) return;
       const outcome = combine(visitorResult.status, pageResult.status);
@@ -115,12 +129,14 @@ export function VisitorsBoard({
         status: outcome,
         visitors: visitorResult.status === "ok" ? visitorResult.activity : null,
         pages: pageResult.status === "ok" ? pageResult.activity : null,
+        todayVisitors: todayVisitorResult.status === "ok" ? todayVisitorResult.activity.summary.recordedVisitors : null,
+        todayPageViews: todayPageResult.status === "ok" ? todayPageResult.activity.summary.pageViews : null,
       });
     })();
     return () => {
       cancelled = true;
     };
-  }, [applied.end, applied.start, onUnauthorised, path, requestKey, source, viewOffset, visitorOffset]);
+  }, [applied.end, applied.start, clock, onUnauthorised, path, requestKey, source, viewOffset, visitorOffset]);
 
   function applyPreset(next: PeriodChoice) {
     setChoice(next);
@@ -290,10 +306,22 @@ export function VisitorsBoard({
           </p>
         </section>
       ) : null}
+      {status === "ready" && empty && todayVisitors !== null && todayPageViews !== null && (todayVisitors > 0 || todayPageViews > 0) ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Metric label="Today's visitors" value={String(todayVisitors)} detail={`Distinct visitors on ${today}, Europe/London.`} />
+          <Metric label="Today's page views" value={String(todayPageViews)} detail="Consent-based page views for that London date." />
+        </div>
+      ) : null}
+      {status === "ready" && empty && (todayVisitors === null || todayPageViews === null) ? (
+        <p className="text-sm leading-6 text-slate-600">Today&apos;s totals could not be loaded.</p>
+      ) : null}
       {status === "ready" && visitors && pages && !empty ? (
         <ActivityView
           visitors={visitors}
           pages={pages}
+          today={today}
+          todayVisitors={todayVisitors}
+          todayPageViews={todayPageViews}
           onNextViews={() => {
             if (pages.nextOffset !== null) setViewOffset(pages.nextOffset);
           }}
@@ -309,11 +337,17 @@ export function VisitorsBoard({
 function ActivityView({
   visitors,
   pages,
+  today,
+  todayVisitors,
+  todayPageViews,
   onNextViews,
   onNextVisitors,
 }: {
   visitors: VisitorActivity;
   pages: PageViewActivity;
+  today: string;
+  todayVisitors: number | null;
+  todayPageViews: number | null;
   onNextViews: () => void;
   onNextVisitors: () => void;
 }) {
@@ -325,6 +359,14 @@ function ActivityView({
           This range has more records than the report can summarise. Narrow the dates before treating the totals as complete.
         </p>
       ) : null}
+      {todayVisitors !== null && todayPageViews !== null ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Metric label="Today's visitors" value={String(todayVisitors)} detail={`Distinct visitors on ${today}, Europe/London.`} />
+          <Metric label="Today's page views" value={String(todayPageViews)} detail="Consent-based page views for that London date." />
+        </div>
+      ) : (
+        <p className="text-sm leading-6 text-slate-600">Today&apos;s totals could not be loaded.</p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {visitors.summary.recordedVisitors !== null ? (
           <Metric label="Recorded visitors" value={String(visitors.summary.recordedVisitors)} detail="Distinct visitors in this period." />

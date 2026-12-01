@@ -7,6 +7,7 @@ import { fetchEnquirySummary, type EnquirySummary } from "@/lib/admin/api";
 import { currentAccessToken } from "@/lib/admin/auth";
 import { AggregateBoard } from "./AggregateBoard";
 import { VisitorsBoard } from "./VisitorsBoard";
+import { ConversationsBoard } from "./ConversationsBoard";
 import { EnquiryBoard } from "./EnquiryBoard";
 import { MarketingDesk } from "./MarketingDesk";
 import { NotificationBoard } from "./NotificationBoard";
@@ -154,7 +155,7 @@ function SectionBody({
   if (id === "visitors") return <Visitors health={health} onUnauthorised={onUnauthorised} />;
   if (id === "aggregate") return <Aggregate health={health} onUnauthorised={onUnauthorised} />;
   if (id === "enquiries") return <Enquiries health={health} onUnauthorised={onUnauthorised} />;
-  if (id === "conversations") return <Conversations />;
+  if (id === "conversations") return <Conversations health={health} onUnauthorised={onUnauthorised} />;
   if (id === "notifications") return <Notifications health={health} onUnauthorised={onUnauthorised} />;
   if (id === "marketing") return <Marketing health={health} onUnauthorised={onUnauthorised} />;
   if (id === "knowledge") return <Knowledge />;
@@ -231,7 +232,7 @@ function Overview({
       <section className="space-y-3">
         <h2 className="font-display text-2xl">Recent activity</h2>
         <NotConnected>
-          Open Enquiries to read saved contact form records. Visitor activity and chatbot conversations are not connected.
+          Open Enquiries for contact form records, Chatbot Conversations for saved transcripts, and Visitors & Activity for consented page views.
         </NotConnected>
       </section>
     </div>
@@ -300,12 +301,21 @@ function Enquiries({
   return <EnquiryBoard onUnauthorised={onUnauthorised} />;
 }
 
-function Conversations() {
-  return (
-    <NotConnected>
-      No chatbot conversations are available. The agreed conversation rule is unchanged: a visitor provides a name, email, and phone before the conversation, and a transcript email is sent only when that conversation ends. That service is not deployed.
-    </NotConnected>
-  );
+function Conversations({
+  health,
+  onUnauthorised,
+}: {
+  health: PanelHealth;
+  onUnauthorised?: () => void;
+}) {
+  if (health !== "ok" || !onUnauthorised) {
+    return (
+      <NotConnected>
+        Chatbot conversations are stored with the contact service. This panel can list them when the administration API is available.
+      </NotConnected>
+    );
+  }
+  return <ConversationsBoard onUnauthorised={onUnauthorised} />;
 }
 
 function Notifications({

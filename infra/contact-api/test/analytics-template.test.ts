@@ -227,11 +227,15 @@ describe("demo analytics infrastructure", () => {
     expect(block(template, "AnalyticsHttpApi")).not.toContain("/analytics/summary");
   });
 
-  it("does not declare the undeployed visitor activity function", () => {
-    expect(template).not.toContain("\n  AnalyticsActivityFunction:");
-    expect(template).not.toContain("\n          /analytics/visitors:");
-    expect(template).not.toContain("\n          /analytics/page-views:");
-    expect(template).not.toContain("analytics-activity-dist/");
+  it("declares the visitor activity function for the admin read routes", () => {
+    expect(template).toContain("\n  AnalyticsActivityFunction:");
+    expect(template).toContain("\n          /analytics/visitors:");
+    expect(template).toContain("\n          /analytics/page-views:");
+    expect(block(template, "AnalyticsActivityFunction")).toContain("analytics-activity-dist/");
+    expect(block(template, "AnalyticsActivityFunction")).toContain("Handler: activity.handler");
+    expect(block(template, "AnalyticsActivityRole")).toContain("dynamodb:Query");
+    expect(block(template, "AnalyticsActivityRole")).toContain("dynamodb:BatchGetItem");
+    expect(block(template, "AnalyticsActivityRole")).not.toContain("LeadsTable");
     expect(block(template, "AnalyticsIngestFunction")).toContain(
       "s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448",
     );

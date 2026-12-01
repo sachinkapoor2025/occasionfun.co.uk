@@ -24,6 +24,8 @@ const ADMIN_INVOKE_PERMISSION_IDS = new Set([
   "AdminEnquirySummaryInvokePermission",
   "AdminEnquiryReadInvokePermission",
   "AdminEnquiryReviewInvokePermission",
+  "AdminConversationListInvokePermission",
+  "AdminConversationReadInvokePermission",
   "AnalyticsReportFunctionGetSummaryPermission",
   "AnalyticsActivityFunctionGetVisitorsPermission",
   "AnalyticsActivityFunctionGetPageViewsPermission",

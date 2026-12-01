@@ -127,12 +127,19 @@ describe("visitors and activity board", () => {
     expect(screen.getByRole("button", { name: "Next page views" })).toBeVisible();
     expect(document.body.textContent).not.toContain("visitorId");
     fireEvent.click(screen.getByRole("radio", { name: "Last 15 days" }));
+    expect(await screen.findByRole("heading", { name: "Today's visitors" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Today's page views" })).toBeVisible();
     await waitFor(() => {
-      expect(fetchPageViewActivity).toHaveBeenLastCalledWith("access-token", {
+      expect(fetchPageViewActivity).toHaveBeenCalledWith("access-token", {
         start: "2026-11-10",
         end: "2026-11-24",
         limit: 25,
       });
+    });
+    expect(fetchVisitorActivity).toHaveBeenCalledWith("access-token", {
+      start: "2026-11-24",
+      end: "2026-11-24",
+      limit: 1,
     });
   });
 

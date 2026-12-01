@@ -63,11 +63,17 @@ function serverHydrated(): boolean {
 export function EnquiryChat() {
   const base = chatbotApiBase();
   const titleId = useId();
+  const endTitleId = useId();
+  const endDescriptionId = useId();
   const launcherRef = useRef<HTMLButtonElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const stickToLatest = useRef(true);
+  const scrollAdjusting = useRef(false);
   const sendLock = useRef(false);
+  const endLock = useRef(false);
+  const continueRef = useRef<HTMLButtonElement>(null);
   const session = useSyncExternalStore(subscribeToSession, sessionSnapshot, () => null);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -82,6 +88,8 @@ export function EnquiryChat() {
   const [remotePhase, setRemotePhase] = useState<Phase | null>(null);
   const [draft, setDraft] = useState("");
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const [endError, setEndError] = useState("");
   const [banner, setBanner] = useState("");
   const [statusNonce, setStatusNonce] = useState(0);
   const [checkpointState, setCheckpointState] = useState<"idle" | "syncing">("idle");
@@ -92,28 +100,57 @@ export function EnquiryChat() {
   }
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || confirmEnd) return;
     const focusTarget = phase === "ready" ? messageRef.current : nameRef.current;
     focusTarget?.focus();
-  }, [open, phase]);
+  }, [confirmEnd, open, phase]);
 
   useEffect(() => {
-    if (!logRef.current) return;
-    logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [messages, open, banner]);
+    if (!confirmEnd) return;
+    continueRef.current?.focus();
+  }, [confirmEnd]);
+
+  useEffect(() => {
+    const log = logRef.current;
+    if (!log || !stickToLatest.current) return;
+    const latest = log.querySelector<HTMLElement>("[data-latest-message]");
+    if (!latest) return;
+    const delta = latest.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
+    if (Math.abs(delta) < 2) return;
+    scrollAdjusting.current = true;
+    log.scrollTop += delta;
+  }, [messages, open, banner, phase]);
+
+  function showCompleted(conversation: PublicConversation | null) {
+    updateTranscript((current) => {
+      const merged = conversation ? applyServerMessages(current, conversation.messages) : current;
+      const next = merged.map((message) => (message.persist === "saved" ? message : { ...message, persist: "failed" as const }));
+      persistTranscript(next.filter((message) => message.persist !== "saved"));
+      return next;
+    });
+    setRemotePhase("completed");
+    setConfirmEnd(false);
+    writeSession(null);
+  }
 
   useEffect(() => {
     if (!open) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpen(false);
+      if (event.key !== "Escape") return;
+      if (confirmEnd) {
+        if (ending) return;
+        event.preventDefault();
+        setEndError("");
         setConfirmEnd(false);
-        launcherRef.current?.focus();
+        return;
       }
+      stickToLatest.current = true;
+      setOpen(false);
+      launcherRef.current?.focus();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [confirmEnd, ending, open]);
 
   useEffect(() => {
     if (!storageReady || !session || !base || remotePhase === "completed") return;
@@ -186,19 +223,19 @@ export function EnquiryChat() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, session?.conversationId, session?.token, base, phase]);
 
-  function showCompleted(conversation: PublicConversation | null) {
-    updateTranscript((current) => {
-      const merged = conversation ? applyServerMessages(current, conversation.messages) : current;
-      const next = merged.map((message) => (message.persist === "saved" ? message : { ...message, persist: "failed" as const }));
-      persistTranscript(next.filter((message) => message.persist !== "saved"));
-      return next;
-    });
-    setRemotePhase("completed");
-    setConfirmEnd(false);
-    writeSession(null);
+  function onConversationScroll() {
+    if (scrollAdjusting.current) {
+      scrollAdjusting.current = false;
+      return;
+    }
+    const log = logRef.current;
+    if (!log) return;
+    const remaining = log.scrollHeight - log.scrollTop - log.clientHeight;
+    stickToLatest.current = remaining < 72;
   }
 
   function closePanel() {
+    stickToLatest.current = true;
     setOpen(false);
     setConfirmEnd(false);
     launcherRef.current?.focus();
@@ -246,6 +283,7 @@ export function EnquiryChat() {
   async function sendMessage(text: string, clientMessageId = crypto.randomUUID()) {
     const trimmed = text.trim();
     if (!trimmed) return;
+    stickToLatest.current = true;
     if (!session || !base || phase !== "ready") {
       setBanner("This message is still here, but this conversation can no longer accept it.");
       return;
@@ -284,20 +322,34 @@ export function EnquiryChat() {
     }
   }
 
+  function keepChatting() {
+    if (ending) return;
+    setEndError("");
+    setConfirmEnd(false);
+  }
+
   async function endChat() {
-    if (!session || !base) return;
+    if (!session || !base || endLock.current) return;
+    endLock.current = true;
+    setEnding(true);
+    setEndError("");
     setCheckpointState("syncing");
-    const result = await completeConversation(base, session);
-    setCheckpointState("idle");
-    if (!result.ok) {
-      setBanner(
-        result.error === "network"
-          ? "The chat could not be ended. Check your connection and try again."
-          : "The chat could not be ended. Please try again.",
-      );
-      return;
+    try {
+      const result = await completeConversation(base, session);
+      if (!result.ok) {
+        setEndError(
+          result.error === "network"
+            ? "The chat could not be ended. Check your connection and try again."
+            : "The chat could not be ended. Please try again.",
+        );
+        return;
+      }
+      showCompleted(result.conversation);
+    } finally {
+      endLock.current = false;
+      setEnding(false);
+      setCheckpointState("idle");
     }
-    showCompleted(result.conversation);
   }
 
   const replies = quickRepliesFor(messages.filter((message) => message.role === "visitor").map((message) => message.content));
@@ -322,9 +374,9 @@ export function EnquiryChat() {
           role="dialog"
           aria-modal="false"
           aria-labelledby={titleId}
-          className="pointer-events-auto flex h-[min(36rem,calc(100dvh-8rem))] max-h-[calc(100dvh-8rem)] w-[min(24rem,calc(100vw-2rem))] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-soft)]"
+          className="pointer-events-auto relative flex h-[min(36rem,calc(100dvh-8rem))] max-h-[calc(100dvh-8rem)] w-[min(24rem,calc(100vw-2rem))] min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-soft)]"
         >
-          <header className="flex flex-wrap items-start justify-between gap-3 bg-navy-900 px-4 py-3 text-white">
+          <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 bg-navy-900 px-4 py-3 text-white">
             <div className="min-w-0">
               <p id={titleId} className="font-display text-lg leading-tight">
                 OccasionFun
@@ -332,27 +384,96 @@ export function EnquiryChat() {
               <p className="text-xs text-slate-200">{ASSISTANT_LABEL}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              {phase === "ready" ? (
-                confirmEnd ? (
-                  <button type="button" className="rounded-md px-2 py-1 text-sm font-semibold text-white hover:bg-navy-800" onClick={() => void endChat()}>
-                    Confirm end chat
-                  </button>
-                ) : (
-                  <button type="button" className="rounded-md px-2 py-1 text-sm font-semibold text-white hover:bg-navy-800" onClick={() => setConfirmEnd(true)}>
-                    End chat
-                  </button>
-                )
+              {phase === "ready" && !confirmEnd ? (
+                <button type="button" className="rounded-md px-2 py-1 text-sm font-semibold text-white hover:bg-navy-800" onClick={() => setConfirmEnd(true)}>
+                  End chat
+                </button>
               ) : null}
               <button type="button" className="rounded-md px-2 py-1 text-sm text-white hover:bg-navy-800" onClick={closePanel}>
                 Close
               </button>
             </div>
           </header>
+          {confirmEnd ? (
+            <div className="absolute inset-0 z-10 flex items-center justify-center bg-navy-950/45 p-4">
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={endTitleId}
+                aria-describedby={endDescriptionId}
+                className="w-full max-w-sm rounded-xl bg-white p-5 text-navy-900 shadow-[var(--shadow-soft)]"
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    keepChatting();
+                    return;
+                  }
+                  if (event.key !== "Tab") return;
+                  const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not([disabled])")];
+                  if (items.length === 0) {
+                    event.preventDefault();
+                    return;
+                  }
+                  const first = items[0];
+                  const last = items[items.length - 1];
+                  const active = document.activeElement;
+                  if (event.shiftKey) {
+                    if (active === first || !event.currentTarget.contains(active)) {
+                      event.preventDefault();
+                      last.focus();
+                    }
+                    return;
+                  }
+                  if (active === last || !event.currentTarget.contains(active)) {
+                    event.preventDefault();
+                    first.focus();
+                  }
+                }}
+              >
+                <h2 id={endTitleId} className="font-display text-xl">
+                  End this conversation?
+                </h2>
+                <p id={endDescriptionId} className="mt-2 text-sm leading-6 text-slate-600">
+                  The conversation will be submitted to the enquiry team.
+                </p>
+                {endError ? (
+                  <p role="alert" className="mt-3 text-sm font-semibold text-error">
+                    {endError}
+                  </p>
+                ) : null}
+                <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
+                  <button
+                    ref={continueRef}
+                    type="button"
+                    className="rounded-md border border-slate-200 px-4 py-2 text-sm font-semibold text-navy-900 hover:bg-slate-50 disabled:opacity-60"
+                    disabled={ending}
+                    onClick={keepChatting}
+                  >
+                    Continue chatting
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-md bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover disabled:opacity-60"
+                    disabled={ending}
+                    onClick={() => void endChat()}
+                  >
+                    End chat
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : null}
 
-          <div ref={logRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain bg-slate-100 px-3 py-3" aria-live="polite">
-            {messages.length === 0 ? <MessageBubble role="assistant" content={GREETING} createdAt={new Date().toISOString()} /> : null}
-            {messages.map((message) => (
-              <MessageBubble key={message.messageId} {...message} onRetry={message.persist === "failed" ? () => void sendMessage(message.content, message.messageId) : undefined} />
+          <div ref={logRef} onScroll={onConversationScroll} className="flex min-h-0 flex-1 flex-col items-start gap-3 overflow-y-auto overscroll-contain bg-slate-100 px-3 py-3" aria-live="polite">
+            {messages.length === 0 ? <MessageBubble role="assistant" content={GREETING} createdAt={new Date().toISOString()} latest /> : null}
+            {messages.map((message, index) => (
+              <MessageBubble
+                key={message.messageId}
+                {...message}
+                latest={index === messages.length - 1}
+                onRetry={message.persist === "failed" ? () => void sendMessage(message.content, message.messageId) : undefined}
+              />
             ))}
             {checkpointState === "syncing" ? (
               <p role="status" className="text-xs text-slate-500">
@@ -360,7 +481,7 @@ export function EnquiryChat() {
               </p>
             ) : null}
             {banner ? (
-              <p role="status" className="rounded-md bg-white px-3 py-2 text-sm text-navy-900">
+              <p role="status" className="w-full rounded-md bg-white px-3 py-2 text-sm text-navy-900">
                 {banner}
               </p>
             ) : null}
@@ -369,12 +490,27 @@ export function EnquiryChat() {
                 Try again
               </button>
             ) : null}
+            {phase === "ready" && session ? (
+              <div role="group" aria-label="Suggested replies" className="flex w-full flex-wrap gap-1.5">
+                {replies.map((reply) => (
+                  <button
+                    key={reply.id}
+                    type="button"
+                    disabled={messageSyncing}
+                    className="max-w-full rounded-full border border-slate-200 bg-white px-2.5 py-1.5 text-left text-xs font-semibold leading-4 text-navy-900 hover:border-accent disabled:opacity-60"
+                    onClick={() => void sendMessage(reply.message)}
+                  >
+                    {reply.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
 
-          {phase === "checking" ? <p className="border-t border-slate-200 bg-white px-3 py-3 text-sm text-slate-600">Checking this conversation…</p> : null}
+          {phase === "checking" ? <p className="shrink-0 border-t border-slate-200 bg-white px-3 py-3 text-sm text-slate-600">Checking this conversation…</p> : null}
 
           {phase === "form" ? (
-            <form className="max-h-[50%] space-y-2 overflow-y-auto border-t border-slate-200 bg-white p-3" onSubmit={startChat} noValidate>
+            <form className="max-h-[50%] shrink-0 space-y-2 overflow-y-auto border-t border-slate-200 bg-white p-3" onSubmit={startChat} noValidate>
               <Field id="chat-name" label="Full name" value={name} autoComplete="name" inputRef={nameRef} error={errors.name} onChange={setName} />
               <Field id="chat-email" label="Email" type="email" value={email} autoComplete="email" error={errors.email} onChange={setEmail} />
               <Field id="chat-phone" label="Phone" type="tel" value={phone} autoComplete="tel" error={errors.phone} onChange={setPhone} />
@@ -391,7 +527,7 @@ export function EnquiryChat() {
           ) : null}
 
           {phase === "completed" ? (
-            <div className="space-y-2 border-t border-slate-200 bg-white p-3">
+            <div className="shrink-0 space-y-2 border-t border-slate-200 bg-white p-3">
               <p className="text-sm text-navy-900">This chat has ended.</p>
               <button type="button" className="inline-flex w-full items-center justify-center rounded-md bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accent-hover" onClick={startNew}>
                 Start a new conversation
@@ -401,25 +537,12 @@ export function EnquiryChat() {
 
           {phase === "ready" && session ? (
             <form
-              className="border-t border-slate-200 bg-white p-3"
+              className="shrink-0 border-t border-slate-200 bg-white p-3"
               onSubmit={(event) => {
                 event.preventDefault();
                 void sendMessage(draft);
               }}
             >
-              <div role="group" aria-label="Suggested replies" className="mb-2 flex flex-wrap gap-2">
-                {replies.map((reply) => (
-                  <button
-                    key={reply.id}
-                    type="button"
-                    disabled={messageSyncing}
-                    className="max-w-full rounded-full border border-slate-200 px-3 py-1.5 text-left text-xs font-semibold text-navy-900 hover:border-accent disabled:opacity-60"
-                    onClick={() => void sendMessage(reply.message)}
-                  >
-                    {reply.label}
-                  </button>
-                ))}
-              </div>
               <label htmlFor="chat-message" className="sr-only">
                 Message
               </label>
@@ -428,7 +551,7 @@ export function EnquiryChat() {
                 ref={messageRef}
                 value={draft}
                 maxLength={2000}
-                rows={3}
+                rows={2}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey) {
@@ -436,7 +559,7 @@ export function EnquiryChat() {
                     void sendMessage(draft);
                   }
                 }}
-                className="w-full resize-none rounded-md border border-slate-200 px-3 py-2 text-sm text-navy-900"
+                className="min-h-11 w-full resize-none rounded-md border border-slate-200 px-3 py-2 text-sm leading-5 text-navy-900"
                 placeholder="Or type your own message"
               />
               <div className="mt-2 flex justify-end">
@@ -519,16 +642,21 @@ function MessageBubble({
   createdAt,
   persist,
   onRetry,
+  latest = false,
 }: {
   role: "visitor" | "assistant";
   content: string;
   createdAt: string;
   persist?: PersistState;
   onRetry?: () => void;
+  latest?: boolean;
 }) {
   const mine = role === "visitor";
   return (
-    <article className={`max-w-[90%] break-words rounded-2xl px-3 py-2 text-sm leading-relaxed ${mine ? "ml-auto bg-navy-900 text-white" : "bg-white text-slate-700"}`}>
+    <article
+      data-latest-message={latest ? "" : undefined}
+      className={`max-w-[90%] break-words rounded-2xl px-3 py-2 text-sm leading-relaxed ${mine ? "self-end bg-navy-900 text-white" : "bg-white text-slate-700"}`}
+    >
       <p className="whitespace-pre-wrap">{content}</p>
       <p className={`mt-1 text-[11px] ${mine ? "text-slate-300" : "text-slate-500"}`}>
         <span className="sr-only">{mine ? "You" : "Enquiry assistant"} at </span>

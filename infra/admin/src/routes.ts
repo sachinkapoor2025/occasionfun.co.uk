@@ -1,4 +1,12 @@
 import { readAuthConfig } from "./config";
+import {
+  ConversationUnavailable,
+  createDynamoConversationStore,
+  encodeConversationCursor,
+  isConversationId,
+  parseConversationQuery,
+  type ConversationStore,
+} from "./conversations";
 import { createDynamoEnquiryStore, EnquiryUnavailable } from "./enquiry-dynamo";
 import {
   encodeCursor,
@@ -35,16 +43,17 @@ export type ApiEvent = {
 
 type EnquiryRoute = (event: ApiEvent, store: EnquiryStore, requestId: string) => Promise<HttpResult>;
 
-export async function handleAdminApi(event: ApiEvent, store?: EnquiryStore, marketing?: MarketingDeps, workspace?: WorkspaceDeps): Promise<HttpResult>;
-export async function handleAdminApi(event: ApiEvent, store?: unknown, marketing?: MarketingDeps, workspace?: WorkspaceDeps): Promise<HttpResult>;
-export async function handleAdminApi(event: ApiEvent, store?: unknown, marketing?: MarketingDeps, workspace?: WorkspaceDeps): Promise<HttpResult> {
+export async function handleAdminApi(event: ApiEvent, store?: EnquiryStore, marketing?: MarketingDeps, workspace?: WorkspaceDeps, conversations?: ConversationStore): Promise<HttpResult>;
+export async function handleAdminApi(event: ApiEvent, store?: unknown, marketing?: MarketingDeps, workspace?: WorkspaceDeps, conversations?: ConversationStore): Promise<HttpResult>;
+export async function handleAdminApi(event: ApiEvent, store?: unknown, marketing?: MarketingDeps, workspace?: WorkspaceDeps, conversations?: ConversationStore): Promise<HttpResult> {
   const requestId = event.requestContext?.requestId ?? "unknown";
   const key = routeKey(event);
   const health = key === "GET /health";
   const enquiry = enquiryRoute(key);
+  const conversation = conversationRoute(key);
   const marketingAction = matchMarketing(key);
   const workspaceAction = matchWorkspace(key);
-  if (!health && !enquiry && !marketingAction && !workspaceAction) {
+  if (!health && !enquiry && !conversation && !marketingAction && !workspaceAction) {
     logEvent({ requestId, route: key, status: 404, error: "not_found" });
     return jsonResult(404, { ok: false, error: "not_found", requestId });
   }
@@ -76,13 +85,19 @@ export async function handleAdminApi(event: ApiEvent, store?: unknown, marketing
       ? await workspaceApi(event, key, workspace ?? workspaceDeps(), requestId)
       : marketingAction
         ? await marketingApi(event, key, marketingDeps(marketing), requestId)
-        : await enquiry!(event, storeFor(store), requestId);
+        : conversation
+          ? await conversation(event, conversations ?? conversationStoreFor(), requestId)
+          : await enquiry!(event, storeFor(store), requestId);
     logEvent({ requestId, route: key, status: result.statusCode });
     return result;
   } catch (error) {
     if (error instanceof EnquiryUnavailable) {
       logEvent({ requestId, route: key, status: 503, error: "enquiry_unavailable" });
       return jsonResult(503, { ok: false, error: "enquiry_unavailable", requestId });
+    }
+    if (error instanceof ConversationUnavailable) {
+      logEvent({ requestId, route: key, status: 503, error: "conversation_unavailable" });
+      return jsonResult(503, { ok: false, error: "conversation_unavailable", requestId });
     }
     if (error instanceof MarketingUnavailable) {
       logEvent({ requestId, route: key, status: 503, error: "marketing_unavailable" });
@@ -97,7 +112,8 @@ export async function handleAdminApi(event: ApiEvent, store?: unknown, marketing
  * argument, so this export has only the event and the Lambda context.
  * Tests pass stores through handleAdminApi. The context is never a store.
  */
-export function api(event: ApiEvent, _context?: unknown): Promise<HttpResult> {
+export function api(event: ApiEvent, context?: unknown): Promise<HttpResult> {
+  void context;
   return handleAdminApi(event);
 }
 
@@ -130,6 +146,40 @@ function storeFor(store: unknown): EnquiryStore {
   const table = process.env.LEADS_TABLE_NAME?.trim();
   if (!table) throw new EnquiryUnavailable();
   return createDynamoEnquiryStore(table);
+}
+
+type ConversationRoute = (event: ApiEvent, store: ConversationStore, requestId: string) => Promise<HttpResult>;
+
+function conversationStoreFor(): ConversationStore {
+  const table = process.env.LEADS_TABLE_NAME?.trim();
+  if (!table) throw new ConversationUnavailable();
+  return createDynamoConversationStore(table);
+}
+
+function conversationRoute(key: string): ConversationRoute | null {
+  if (key === "GET /conversations") return listConversations;
+  if (key === "GET /conversations/{conversationId}") return readConversation;
+  return null;
+}
+
+async function listConversations(event: ApiEvent, store: ConversationStore, requestId: string): Promise<HttpResult> {
+  const parsed = parseConversationQuery(event.queryStringParameters);
+  if ("error" in parsed) return jsonResult(400, { ok: false, error: parsed.error, requestId });
+  const page = await store.list(parsed.query);
+  return jsonResult(200, {
+    ok: true,
+    items: page.items,
+    cursor: page.cursor ? encodeConversationCursor(page.cursor) : null,
+    requestId,
+  });
+}
+
+async function readConversation(event: ApiEvent, store: ConversationStore, requestId: string): Promise<HttpResult> {
+  const id = event.pathParameters?.conversationId ?? "";
+  if (!isConversationId(id)) return jsonResult(400, { ok: false, error: "invalid_id", requestId });
+  const conversation = await store.get(id);
+  if (!conversation) return jsonResult(404, { ok: false, error: "not_found", requestId });
+  return jsonResult(200, { ok: true, conversation, requestId });
 }
 
 function enquiryRoute(key: string): EnquiryRoute | null {

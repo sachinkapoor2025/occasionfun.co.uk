@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EnquiryChat } from "../src/components/chat/EnquiryChat";
 import { GREETING } from "../src/lib/chatbot/copy";
@@ -230,7 +230,8 @@ describe("visitor chat", () => {
     installFetch();
     await startChat();
     fireEvent.click(screen.getByRole("button", { name: "End chat" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm end chat" }));
+    const confirmation = screen.getByRole("dialog", { name: "End this conversation?" });
+    fireEvent.click(within(confirmation).getByRole("button", { name: "End chat" }));
     expect(await screen.findByText("This chat has ended.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Message")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /continue this conversation/i })).not.toBeInTheDocument();
@@ -258,6 +259,45 @@ describe("visitor chat", () => {
     });
     await startChat();
     expect(screen.getByRole("button", { name: "Explore our services" })).toBeInTheDocument();
+  });
+
+  it("continues chatting when end chat is cancelled", async () => {
+    installFetch();
+    await startChat();
+    fireEvent.click(screen.getByRole("button", { name: "End chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue chatting" }));
+    expect(screen.queryByRole("dialog", { name: "End this conversation?" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Message")).toBeEnabled();
+    expect(screen.queryByText("This chat has ended.")).not.toBeInTheDocument();
+  });
+
+  it("does not complete the chat twice and keeps it open when completion fails", async () => {
+    let completeCalls = 0;
+    let release: ((value: unknown) => void) | undefined;
+    vi.stubEnv("NEXT_PUBLIC_CONTACT_ENDPOINT", "https://demo.example.com/contact");
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/chat/start")) {
+        return jsonResponse(201, { token: TOKEN, conversation: { ...active([greeting()]), conversationId: CONVERSATION_ID } });
+      }
+      if (url.includes("/chat/complete")) {
+        completeCalls += 1;
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+      }
+      return jsonResponse(200, { conversation: active([greeting()]) });
+    });
+    await startChat();
+    fireEvent.click(screen.getByRole("button", { name: "End chat" }));
+    const confirmation = screen.getByRole("dialog", { name: "End this conversation?" });
+    fireEvent.click(within(confirmation).getByRole("button", { name: "End chat" }));
+    fireEvent.click(within(confirmation).getByRole("button", { name: "End chat" }));
+    expect(completeCalls).toBe(1);
+    release?.(jsonResponse(500, { error: "unavailable" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be ended/i);
+    expect(screen.queryByText("This chat has ended.")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "End this conversation?" })).toBeVisible();
   });
 
   it("leaves an expired conversation closed and keeps the unsent message", async () => {

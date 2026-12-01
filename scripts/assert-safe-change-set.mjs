@@ -25,6 +25,8 @@ export const ADMIN_UPDATE_ADDITIONS = [
   "AdminEnquirySummaryInvokePermission",
   "AdminEnquiryReadInvokePermission",
   "AdminEnquiryReviewInvokePermission",
+  "AdminConversationListInvokePermission",
+  "AdminConversationReadInvokePermission",
   "AdminApiFunction",
   "AdminHttpApi",
   "AdminHttpApiApiGatewayDefaultStage",
@@ -53,6 +55,11 @@ export const ANALYTICS_UPDATE_ADDITIONS = [
   "AnalyticsReportRole",
   "AnalyticsReportFunction",
   "AnalyticsReportFunctionGetSummaryPermission",
+  "AnalyticsActivityLogGroup",
+  "AnalyticsActivityRole",
+  "AnalyticsActivityFunction",
+  "AnalyticsActivityFunctionGetVisitorsPermission",
+  "AnalyticsActivityFunctionGetPageViewsPermission",
 ];
 
 /**

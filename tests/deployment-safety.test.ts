@@ -43,6 +43,7 @@ import {
   assertInvalidEnquiry,
   assertNoSecrets,
   assertPreflight,
+  assertProtectedRoute,
   assertWebsite,
   secretFindings,
 } from "../scripts/smoke-demo.mjs";
@@ -717,6 +718,13 @@ describe("demo smoke checks", () => {
         JSON.stringify({ ok: false, saved: false, notification: "none" }),
       ),
     ).not.toThrow();
+    expect(() => assertProtectedRoute(401)).not.toThrow();
+    expect(() => assertProtectedRoute(403)).not.toThrow();
+  });
+
+  it("rejects a missing admin route", () => {
+    expect(() => assertProtectedRoute(404)).toThrow(/route is missing/);
+    expect(() => assertProtectedRoute(200)).toThrow(/HTTP 200/);
   });
 
   it("rejects a wildcard origin, an accepted enquiry, and credential markers", () => {

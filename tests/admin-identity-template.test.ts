@@ -38,6 +38,8 @@ describe("demo admin identity template", () => {
       "AdminEnquirySummaryInvokePermission",
       "AdminEnquiryReadInvokePermission",
       "AdminEnquiryReviewInvokePermission",
+      "AdminConversationListInvokePermission",
+      "AdminConversationReadInvokePermission",
       "AdminApiFunction",
       "AdminHttpApi",
     ];
