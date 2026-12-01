@@ -147,12 +147,60 @@ function chatAdditionsAllowed(environment) {
 }
 
 /**
+ * Demo updates may leave these two permissions as Conditional modifications.
+ * The logical IDs are exact. No other Lambda permission uses this exception.
+ */
+const DEMO_MARKETING_CONDITIONAL_PERMISSIONS = new Set([
+  "MarketingMailInvokePermission",
+  "MarketingSchedulePermission",
+]);
+
+/**
+ * A Conditional modification of either permission above is refused when any
+ * of these resources is removed or replaced in the same change set.
+ */
+const DEMO_MARKETING_PERMISSION_DEPENDENCIES = [
+  "MarketingMailFunction",
+  "AdminApiRole",
+  "MarketingScheduleFunction",
+  "MarketingScheduleRule",
+];
+
+function marketingPermissionDependenciesAreStable(changes) {
+  for (const change of changes ?? []) {
+    const resource = change?.ResourceChange ?? {};
+    const logicalId = resource.LogicalResourceId ?? "";
+    if (!DEMO_MARKETING_PERMISSION_DEPENDENCIES.includes(logicalId)) continue;
+    const action = resource.Action ?? "";
+    const replacement = resource.Replacement ?? "";
+    if (action === "Remove" || replacement === "True" || replacement === "Conditional") {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isStableDemoMarketingPermission(resource, environment, dependenciesStable) {
+  if (environment !== "demo" || !dependenciesStable) return false;
+  return (
+    (resource.Action ?? "") === "Modify" &&
+    (resource.Replacement ?? "") === "Conditional" &&
+    (resource.ResourceType ?? "") === "AWS::Lambda::Permission" &&
+    DEMO_MARKETING_CONDITIONAL_PERMISSIONS.has(resource.LogicalResourceId ?? "")
+  );
+}
+
+/**
  * An update of an existing stack may modify resources in place.
  * It may add only ADMIN_UPDATE_ADDITIONS.
  * Analytics IDs are additional only when environment is demo and
  * analyticsDeployment is enabled. Both values must be passed explicitly.
  * Marketing and chatbot IDs are additional only when environment is demo.
  * It may not remove or replace anything.
+ * A demo update may modify MarketingMailInvokePermission and
+ * MarketingSchedulePermission when replacement is Conditional, the type is
+ * AWS::Lambda::Permission, and their function, role, and rule dependencies
+ * are not removed or replaced. Every other conditional replacement is refused.
  * Protected logical ids: LeadsTable, ContactFunction, ContactRetryFunction,
  * ContactHttpApi, ContactLogGroup, ContactRetryLogGroup.
  * A create change set may add resources and still may not remove or replace them.
@@ -169,6 +217,7 @@ export function findUnsafeChanges(changes, { mode, environment = "", analyticsDe
   if (chatAdditionsAllowed(environment)) {
     for (const logicalId of chatAdditions) allowedAdditions.add(logicalId);
   }
+  const dependenciesStable = marketingPermissionDependenciesAreStable(changes);
   const findings = [];
   for (const change of changes ?? []) {
     const resource = change?.ResourceChange ?? {};
@@ -177,7 +226,10 @@ export function findUnsafeChanges(changes, { mode, environment = "", analyticsDe
     const logicalId = resource.LogicalResourceId ?? "unknown";
     const reasons = [];
     if (action === "Remove") reasons.push("deletion");
-    if (replacement === "True" || replacement === "Conditional") {
+    if (
+      (replacement === "True" || replacement === "Conditional") &&
+      !isStableDemoMarketingPermission(resource, environment, dependenciesStable)
+    ) {
       reasons.push("replacement");
     }
     if (logicalId === "AnalyticsIngestFunction" && action === "Modify") {

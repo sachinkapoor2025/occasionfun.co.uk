@@ -302,6 +302,121 @@ describe("change set safety", () => {
     expect(removed[0]?.reasons).toContain("deletion");
   });
 
+  const marketingConditionalPermissions = [
+    "MarketingMailInvokePermission",
+    "MarketingSchedulePermission",
+  ];
+  const marketingPermissionDependencies = [
+    "MarketingMailFunction",
+    "AdminApiRole",
+    "MarketingScheduleFunction",
+    "MarketingScheduleRule",
+  ];
+
+  function marketingPermissionChange(
+    logicalId: string,
+    action = "Modify",
+    replacement = "Conditional",
+    resourceType = "AWS::Lambda::Permission",
+  ) {
+    return {
+      ResourceChange: {
+        Action: action,
+        LogicalResourceId: logicalId,
+        ResourceType: resourceType,
+        Replacement: replacement,
+      },
+    };
+  }
+
+  function marketingDependencyChange(logicalId: string, action = "Modify", replacement = "False") {
+    return {
+      ResourceChange: {
+        Action: action,
+        LogicalResourceId: logicalId,
+        Replacement: replacement,
+      },
+    };
+  }
+
+  it("allows conditional demo updates of the two marketing invoke permissions when dependencies stay", () => {
+    const permissions = marketingConditionalPermissions.map((logicalId) => marketingPermissionChange(logicalId));
+    const withSafeDependencies = [
+      ...permissions,
+      ...marketingPermissionDependencies.map((logicalId) => marketingDependencyChange(logicalId)),
+    ];
+    expect(findUnsafeChanges(permissions, { mode: "update", environment: "demo" })).toEqual([]);
+    expect(findUnsafeChanges(withSafeDependencies, { mode: "update", environment: "demo" })).toEqual([]);
+    const trueReplacement = findUnsafeChanges(
+      marketingConditionalPermissions.map((logicalId) => marketingPermissionChange(logicalId, "Modify", "True")),
+      { mode: "update", environment: "demo" },
+    );
+    expect(trueReplacement.map((finding) => finding.logicalId)).toEqual(marketingConditionalPermissions);
+    expect(trueReplacement.every((finding) => finding.reasons.includes("replacement"))).toBe(true);
+  });
+
+  it("rejects those marketing permission updates for production and a missing environment", () => {
+    const changes = marketingConditionalPermissions.map((logicalId) => marketingPermissionChange(logicalId));
+    for (const options of [{ mode: "update", environment: "prod" }, { mode: "update" }]) {
+      const findings = findUnsafeChanges(changes, options);
+      expect(findings.map((finding) => finding.logicalId)).toEqual(marketingConditionalPermissions);
+      expect(findings.every((finding) => finding.reasons.includes("replacement"))).toBe(true);
+    }
+  });
+
+  it("rejects the marketing permission exception when a dependency is removed or replaced", () => {
+    const permissions = marketingConditionalPermissions.map((logicalId) => marketingPermissionChange(logicalId));
+    for (const logicalId of marketingPermissionDependencies) {
+      for (const dependency of [
+        marketingDependencyChange(logicalId, "Remove", "False"),
+        marketingDependencyChange(logicalId, "Modify", "True"),
+        marketingDependencyChange(logicalId, "Modify", "Conditional"),
+      ]) {
+        const findings = findUnsafeChanges(
+          [...permissions, dependency],
+          { mode: "update", environment: "demo" },
+        );
+        expect(findings.map((finding) => finding.logicalId)).toEqual([
+          ...marketingConditionalPermissions,
+          logicalId,
+        ]);
+        expect(findings.filter((finding) => finding.logicalId !== logicalId).every((finding) => (
+          finding.reasons.includes("replacement")
+        ))).toBe(true);
+      }
+    }
+  });
+
+  it("still rejects removal of either marketing permission and conditional replacement of any other permission", () => {
+    for (const logicalId of marketingConditionalPermissions) {
+      const removed = findUnsafeChanges(
+        [marketingPermissionChange(logicalId, "Remove", "False")],
+        { mode: "update", environment: "demo" },
+      );
+      expect(removed[0]?.reasons).toContain("deletion");
+    }
+    const otherPermission = findUnsafeChanges(
+      [
+        ...marketingConditionalPermissions.map((logicalId) => marketingPermissionChange(logicalId)),
+        marketingPermissionChange("ContactRetryFunctionRetrySchedulePermission"),
+      ],
+      { mode: "update", environment: "demo" },
+    );
+    expect(otherPermission.map((finding) => finding.logicalId)).toEqual([
+      "ContactRetryFunctionRetrySchedulePermission",
+    ]);
+    const wrongType = findUnsafeChanges(
+      [marketingPermissionChange(
+        "MarketingMailInvokePermission",
+        "Modify",
+        "Conditional",
+        "AWS::Lambda::Function",
+      )],
+      { mode: "update", environment: "demo" },
+    );
+    expect(wrongType[0]?.reasons).toContain("replacement");
+  });
+
   it("rejects replacement True and Conditional on their own", () => {
     const replacement = findUnsafeChanges(
       [
