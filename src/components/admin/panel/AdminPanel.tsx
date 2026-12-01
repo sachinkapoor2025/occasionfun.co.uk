@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowUpRight, Info, Inbox, Mail, MessagesSquare, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import {
   fetchConversations,
@@ -105,10 +106,20 @@ export function AdminPanel({
           </ul>
         </nav>
         <main id="main-content" className="px-4 py-6 sm:px-6 lg:px-8">
-          <h1 className="font-display text-3xl text-navy-900">{current.label}</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">{current.summary}</p>
+          <h1 className={`font-display text-navy-900 ${section === "overview" ? "text-3xl sm:text-4xl" : "text-3xl"}`}>
+            {current.label}
+          </h1>
+          <p
+            className={
+              section === "overview"
+                ? "mt-3 max-w-2xl text-base leading-7 text-slate-600"
+                : "mt-2 max-w-3xl text-sm leading-6 text-slate-600"
+            }
+          >
+            {current.summary}
+          </p>
           <div className="mt-6">
-            <SectionBody id={section} health={health} onUnauthorised={onUnauthorised} />
+            <SectionBody id={section} health={health} onUnauthorised={onUnauthorised} onOpen={choose} />
           </div>
         </main>
       </div>
@@ -152,12 +163,14 @@ function SectionBody({
   id,
   health,
   onUnauthorised,
+  onOpen,
 }: {
   id: AdminSectionId;
   health: PanelHealth;
   onUnauthorised?: () => void;
+  onOpen: (id: AdminSectionId) => void;
 }) {
-  if (id === "overview") return <Overview health={health} onUnauthorised={onUnauthorised} />;
+  if (id === "overview") return <Overview health={health} onUnauthorised={onUnauthorised} onOpen={onOpen} />;
   if (id === "visitors") return <Visitors health={health} onUnauthorised={onUnauthorised} />;
   if (id === "aggregate") return <Aggregate health={health} onUnauthorised={onUnauthorised} />;
   if (id === "enquiries") return <Enquiries health={health} onUnauthorised={onUnauthorised} />;
@@ -178,12 +191,21 @@ function NotConnected({ children }: { children: string }) {
 
 type CountState = "idle" | "loading" | "unavailable" | number;
 
+const overviewIcons = {
+  "Total visitors": Users,
+  "Total enquiries": Inbox,
+  "Pending notifications": Mail,
+  "Chatbot conversations": MessagesSquare,
+} as const;
+
 function Overview({
   health,
   onUnauthorised,
+  onOpen,
 }: {
   health: PanelHealth;
   onUnauthorised?: () => void;
+  onOpen: (id: AdminSectionId) => void;
 }) {
   const [summary, setSummary] = useState<EnquirySummary | "loading" | "idle">(
     health === "ok" ? "loading" : "idle",
@@ -242,8 +264,8 @@ function Overview({
       conversations === "unavailable");
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="space-y-8">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {overviewCounts.map((item) => {
           const figure =
             item.label === "Total enquiries"
@@ -253,11 +275,34 @@ function Overview({
                 : item.label === "Total visitors"
                   ? countFigure(health, visitors)
                   : countFigure(health, conversations);
+          const Icon = overviewIcons[item.label];
           return (
-            <article key={item.label} className="rounded-lg border border-slate-200 bg-surface p-4">
-              <h2 className="text-sm font-semibold text-navy-900">{item.label}</h2>
-              <p className="mt-2 text-sm font-semibold text-slate-700">{figure}</p>
-              <p className="mt-2 text-sm leading-6 text-slate-600">{item.detail}</p>
+            <article
+              key={item.label}
+              className="relative rounded-lg border border-slate-200 bg-surface shadow-[0_12px_30px_-24px_rgba(11,31,51,0.8)] transition duration-200 hover:border-navy-700 hover:shadow-[0_18px_36px_-24px_rgba(11,31,51,0.65)]"
+            >
+              <button
+                type="button"
+                className="block w-full rounded-lg p-4 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                onClick={() => onOpen(item.destination)}
+              >
+                <span className="inline-flex rounded-md bg-accent-soft p-2 text-accent">
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="mt-4 block pr-8">
+                  <h2 className="text-sm font-semibold text-navy-900">{item.label}</h2>
+                  <p className="mt-2 font-display text-3xl text-navy-900">{figure}</p>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">{item.detail}</p>
+                </span>
+                <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-accent">
+                  {item.action}
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span role="tooltip" className="sr-only">
+                  {item.opens}
+                </span>
+              </button>
+              <MetricTip label={item.label} text={item.tip} />
             </article>
           );
         })}
@@ -267,13 +312,70 @@ function Overview({
           Try again
         </button>
       ) : null}
-      <section className="space-y-3">
+      <section className="max-w-3xl space-y-3">
         <h2 className="font-display text-2xl">Recent activity</h2>
-        <NotConnected>
-          Open Enquiries for contact form records, Chatbot Conversations for saved transcripts, and Visitors & Activity for consented page views.
-        </NotConnected>
+        <div className="rounded-lg border border-dashed border-slate-200 bg-surface px-4 py-5">
+          <h3 className="text-sm font-semibold text-navy-900">No combined activity list is available</h3>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            This page does not keep one timeline of events, so there are no times or dummy records to show. Open the section that holds the records you need.
+          </p>
+          <ul className="mt-4 grid gap-2 sm:grid-cols-3">
+            <ActivityLink label="Enquiries" detail="Contact form records" onClick={() => onOpen("enquiries")} />
+            <ActivityLink
+              label="Chatbot Conversations"
+              detail="Saved transcripts"
+              onClick={() => onOpen("conversations")}
+            />
+            <ActivityLink
+              label="Visitors & Activity"
+              detail="Consented visitor activity"
+              onClick={() => onOpen("visitors")}
+            />
+          </ul>
+        </div>
       </section>
     </div>
+  );
+}
+
+function MetricTip({ label, text }: { label: string; text: string }) {
+  const id = `overview-tip-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`;
+  return (
+    <span className="absolute top-4 right-4 z-20">
+      <button
+        type="button"
+        className="peer rounded-full p-1 text-slate-500 hover:bg-slate-100 hover:text-navy-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        aria-label={`About ${label.toLowerCase()}`}
+        aria-describedby={id}
+      >
+        <Info className="h-4 w-4" aria-hidden="true" />
+      </button>
+      <span
+        id={id}
+        role="tooltip"
+        className="invisible absolute right-0 top-full z-30 mt-2 w-64 rounded-md bg-navy-900 px-3 py-2 text-left text-xs leading-5 font-normal text-white opacity-0 shadow-lg peer-hover:visible peer-hover:opacity-100 peer-focus:visible peer-focus:opacity-100"
+      >
+        {text}
+      </span>
+    </span>
+  );
+}
+
+function ActivityLink({ label, detail, onClick }: { label: string; detail: string; onClick: () => void }) {
+  return (
+    <li>
+      <button
+        type="button"
+        className="h-full w-full rounded-md border border-slate-200 px-3 py-3 text-left transition hover:border-navy-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        onClick={onClick}
+      >
+        <span className="block text-sm font-semibold text-navy-900">{label}</span>
+        <span className="mt-1 block text-sm leading-5 text-slate-600">{detail}</span>
+        <span role="tooltip" className="sr-only">
+          Opens the {label} section.
+        </span>
+      </button>
+    </li>
   );
 }
 

@@ -8,12 +8,13 @@ import {
   deviceRows,
   filterCountries,
   londonMonthRange,
-  otherSourceDetail,
+  pageVisitorLabel,
   pagesPerVisitor,
   periodComparison,
   presentCountries,
   previousEquivalentRange,
   trafficBuckets,
+  trafficShares,
   type SourceCounts,
 } from "@/lib/analytics/visitor-dashboard";
 
@@ -28,11 +29,29 @@ const SOURCES: SourceCounts = {
 };
 
 describe("visitor dashboard model", () => {
-  it("aggregates stored sources without guessing a missing referrer", () => {
-    expect(trafficBuckets(SOURCES)).toEqual({ direct: 2, search: 3, referral: 5, social: 1, other: 10 });
-    expect(otherSourceDetail(SOURCES)).toEqual({ internal: 4, campaign: 6 });
-    expect(bucketSource("internal")).toBe("other");
-    expect(bucketSource("campaign")).toBe("other");
+  it("keeps internal and campaign separate from other", () => {
+    expect(trafficBuckets(SOURCES)).toEqual({
+      direct: 2,
+      search: 3,
+      social: 1,
+      referral: 5,
+      campaign: 6,
+      internal: 4,
+      other: 0,
+    });
+    expect(bucketSource("internal")).toBe("internal");
+    expect(bucketSource("campaign")).toBe("campaign");
+    const shares = trafficShares(SOURCES);
+    expect(shares.total).toBe(21);
+    expect(shares.externalTotal).toBe(17);
+    expect(shares.rows.find((row) => row.id === "internal")).toMatchObject({ count: 4, share: 19, externalShare: null });
+    expect(shares.rows.find((row) => row.id === "search")).toMatchObject({ count: 3, share: 14.3, externalShare: 17.6 });
+    expect(shares.rows.find((row) => row.id === "other")?.count).toBe(0);
+  });
+
+  it("does not turn a missing page visitor count into a displayed zero", () => {
+    expect(pageVisitorLabel(4, 0)).toBe("Not available");
+    expect(pageVisitorLabel(4, 2)).toBe("2");
   });
 
   it("labels an unknown device and keeps the stored categories", () => {

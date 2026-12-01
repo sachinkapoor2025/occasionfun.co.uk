@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { currentAccessToken } from "@/lib/admin/auth";
 import {
   fetchAggregateSummary,
@@ -16,7 +16,7 @@ import { addLondonDays, londonDate, reportingWindow, validateReportRange } from 
 import { SOURCE_VALUES, allowedPagePaths } from "@/lib/analytics/event-core";
 import { londonMonthRange, previousEquivalentRange } from "@/lib/analytics/visitor-dashboard";
 import { CookieConsentPanel } from "./CookieConsentPanel";
-import { ActivityDashboard } from "./VisitorCharts";
+import { ActivityDashboard, type VisitorSection } from "./VisitorCharts";
 
 const RANGE_MESSAGE: Record<AggregateRangeReason, string> = {
   invalid_date: "Enter a real start and end date.",
@@ -44,6 +44,14 @@ const PERIOD_OPTIONS = [
 
 type PeriodChoice = (typeof PERIOD_OPTIONS)[number]["id"];
 type BoardStatus = "loading" | "error" | "forbidden" | "unconfigured" | "invalid" | "ready";
+const DASHBOARD_TABS = [
+  { id: "overview", label: "Overview" },
+  { id: "sources", label: "Traffic Sources" },
+  { id: "pages", label: "Pages" },
+  { id: "geography", label: "Geography" },
+  { id: "activity", label: "Activity" },
+] as const;
+type BoardTab = (typeof DASHBOARD_TABS)[number]["id"];
 
 const londonTime = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/London",
@@ -72,6 +80,8 @@ export function VisitorsBoard({
   const [rangeError, setRangeError] = useState<AggregateRangeReason | null>(null);
   const [reload, setReload] = useState(0);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
+  const [tab, setTab] = useState<BoardTab>("overview");
+  const [activityView, setActivityView] = useState<"views" | "days">("views");
   const [fetched, setFetched] = useState<{
     key: string;
     status: Exclude<BoardStatus, "loading">;
@@ -85,6 +95,7 @@ export function VisitorsBoard({
     countries: AggregateCountry[] | null;
     countriesOther: { pageViews: number; visits: number } | null;
     countryState: "ready" | "unavailable";
+    refreshedAt: string | null;
   } | null>(null);
   const requestKey = [applied.start, applied.end, path, source, viewOffset, visitorOffset, reload].join("\u0000");
   const status: BoardStatus = fetched?.key === requestKey ? fetched.status : "loading";
@@ -156,7 +167,7 @@ export function VisitorsBoard({
         onUnauthorised();
         return;
       }
-      setFetched({
+      setFetched((current) => ({
         key,
         status: outcome,
         visitors: visitorResult.status === "ok" ? visitorResult.activity : null,
@@ -169,7 +180,8 @@ export function VisitorsBoard({
         countries: countryResult.status === "ok" ? countryResult.report.countries : null,
         countriesOther: countryResult.status === "ok" ? countryResult.report.countriesOther : null,
         countryState: countryResult.status === "ok" ? "ready" : "unavailable",
-      });
+        refreshedAt: outcome === "ready" ? new Date().toISOString() : current?.refreshedAt ?? null,
+      }));
     })();
     return () => {
       cancelled = true;
@@ -212,23 +224,43 @@ export function VisitorsBoard({
     visitors.items.length === 0 &&
     pages.items.length === 0;
 
+  const refreshedLabel = fetched?.refreshedAt ? londonTime.format(new Date(fetched.refreshedAt)) : null;
+
+  function onTabKey(event: KeyboardEvent<HTMLButtonElement>) {
+    const index = DASHBOARD_TABS.findIndex((item) => item.id === tab);
+    const nextIndex =
+      event.key === "ArrowRight"
+        ? (index + 1) % DASHBOARD_TABS.length
+        : event.key === "ArrowLeft"
+          ? (index - 1 + DASHBOARD_TABS.length) % DASHBOARD_TABS.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? DASHBOARD_TABS.length - 1
+              : null;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const next = DASHBOARD_TABS[nextIndex]?.id;
+    if (!next) return;
+    setTab(next);
+    document.getElementById(`visitor-tab-${next}`)?.focus();
+  }
+
   return (
-    <div className="space-y-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="font-display text-2xl text-navy-900">Visitors & Activity</h2>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-            Page views are stored only after a visitor allows analytics cookies. This list does not show visitor identifiers.
-          </p>
-        </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-slate-600">
+          {choiceLabel}, {applied.start} to {applied.end}, Europe/London.
+          {refreshedLabel ? ` Last refreshed ${refreshedLabel}.` : ""}
+        </p>
         <button
           type="button"
-          className="rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold text-navy-900"
+          className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-semibold text-navy-900 hover:border-accent"
           onClick={() => setReload((value) => value + 1)}
         >
           Refresh
         </button>
-      </header>
+      </div>
       <fieldset className="space-y-3">
         <legend className="text-sm font-semibold text-navy-900">Reporting period</legend>
         <div className="flex flex-wrap gap-2">
@@ -314,15 +346,28 @@ export function VisitorsBoard({
           </select>
         </label>
       </div>
-      <CookieConsentPanel
-        analyticsVisitors={
-          status === "loading" ? "loading" : status === "ready" && visitors ? visitors.summary.recordedVisitors : "unavailable"
-        }
-      />
-      <p className="text-sm leading-6 text-slate-600">
-        {choiceLabel}, {applied.start} to {applied.end}, Europe/London.
-      </p>
       {rangeError ? <p className="text-sm font-semibold text-navy-900">{RANGE_MESSAGE[rangeError]}</p> : null}
+      <div role="tablist" aria-label="Visitor analytics" className="flex gap-1 overflow-x-auto border-b border-slate-200">
+        {DASHBOARD_TABS.map((item) => (
+          <button
+            key={item.id}
+            id={`visitor-tab-${item.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            aria-controls={`visitor-panel-${item.id}`}
+            tabIndex={tab === item.id ? 0 : -1}
+            className={`shrink-0 border-b-2 px-3 py-2 text-sm font-semibold ${
+              tab === item.id ? "border-accent text-navy-900" : "border-transparent text-slate-600 hover:text-navy-900"
+            }`}
+            onClick={() => setTab(item.id)}
+            onKeyDown={onTabKey}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`visitor-panel-${tab}`} aria-labelledby={`visitor-tab-${tab}`} className="min-h-40">
       {status === "loading" ? <p className="text-sm text-slate-600">Loading visitor records…</p> : null}
       {status === "error" ? (
         <p className="text-sm leading-6 text-slate-600">Visitor records could not be loaded.</p>
@@ -379,8 +424,18 @@ export function VisitorsBoard({
           onNextVisitors={() => {
             if (visitors.nextOffset !== null) setVisitorOffset(visitors.nextOffset);
           }}
+          tab={tab}
+          onOpen={setTab}
+          activityView={activityView}
+          onActivityView={setActivityView}
         />
       ) : null}
+      </div>
+      <CookieConsentPanel
+        analyticsVisitors={
+          status === "loading" ? "loading" : status === "ready" && visitors ? visitors.summary.recordedVisitors : "unavailable"
+        }
+      />
     </div>
   );
 }
@@ -401,6 +456,10 @@ function ActivityView({
   onSelectCountry,
   onNextViews,
   onNextVisitors,
+  tab,
+  onOpen,
+  activityView,
+  onActivityView,
 }: {
   visitors: VisitorActivity;
   pages: PageViewActivity;
@@ -417,56 +476,97 @@ function ActivityView({
   onSelectCountry: (code: string | null) => void;
   onNextViews: () => void;
   onNextVisitors: () => void;
+  tab: BoardTab;
+  onOpen: (section: VisitorSection) => void;
+  activityView: "views" | "days";
+  onActivityView: (view: "views" | "days") => void;
 }) {
+  if (tab === "activity") {
+    return (
+      <div className="space-y-4">
+        <div role="tablist" aria-label="Activity records" className="flex gap-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activityView === "views"}
+            className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${activityView === "views" ? "border-accent text-navy-900" : "border-slate-200 text-slate-600"}`}
+            onClick={() => onActivityView("views")}
+          >
+            Page views
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activityView === "days"}
+            className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${activityView === "days" ? "border-accent text-navy-900" : "border-slate-200 text-slate-600"}`}
+            onClick={() => onActivityView("days")}
+          >
+            Visitor days
+          </button>
+        </div>
+        {activityView === "views" ? (
+          pages.items.length > 0 ? (
+            <ActivityTable
+              title="Page views"
+              columns={["Page", "London time", "Source", "Referrer", "Device", "Browser"]}
+              rows={pages.items.map((item) => ({
+                cells: [
+                  item.pagePath,
+                  londonTime.format(new Date(item.occurredAt)),
+                  SOURCE_LABEL[item.source],
+                  item.referrerHost,
+                  item.deviceCategory,
+                  item.browserCategory,
+                ],
+                sortValues: [item.pagePath, item.occurredAt, item.source, item.referrerHost, item.deviceCategory, item.browserCategory],
+              }))}
+              nextOffset={pages.nextOffset}
+              onNext={onNextViews}
+            />
+          ) : (
+            <p className="text-sm leading-6 text-slate-600">No page views were stored for this page of the report.</p>
+          )
+        ) : visitors.items.length > 0 ? (
+          <ActivityTable
+            title="Visitor days"
+            columns={["Day", "First seen", "Last seen", "Source", "Landing page"]}
+            rows={visitors.items.map((item) => ({
+              cells: [
+                item.day,
+                londonTime.format(new Date(item.firstSeenAt)),
+                londonTime.format(new Date(item.lastSeenAt)),
+                SOURCE_LABEL[item.source],
+                item.landingPath,
+              ],
+              sortValues: [item.day, item.firstSeenAt, item.lastSeenAt, item.source, item.landingPath],
+            }))}
+            nextOffset={visitors.nextOffset}
+            onNext={onNextVisitors}
+          />
+        ) : (
+          <p className="text-sm leading-6 text-slate-600">No visitor days were stored for this page of the report.</p>
+        )}
+      </div>
+    );
+  }
   return (
-    <div className="space-y-6">
-      <ActivityDashboard
-        visitors={visitors}
-        pages={pages}
-        today={today}
-        todayVisitors={todayVisitors}
-        todayPageViews={todayPageViews}
-        monthVisitors={monthVisitors}
-        previousVisitors={previousVisitors}
-        previousPageViews={previousPageViews}
-        countries={countries}
-        countriesOther={countriesOther}
-        countryState={countryState}
-        selectedCountry={selectedCountry}
-        onSelectCountry={onSelectCountry}
-      />
-      {pages.items.length > 0 ? (
-        <ActivityTable
-          title="Page views"
-          columns={["Page", "London time", "Source", "Referrer", "Device", "Browser"]}
-          rows={pages.items.map((item) => [
-            item.pagePath,
-            londonTime.format(new Date(item.occurredAt)),
-            SOURCE_LABEL[item.source],
-            item.referrerHost,
-            item.deviceCategory,
-            item.browserCategory,
-          ])}
-          nextOffset={pages.nextOffset}
-          onNext={onNextViews}
-        />
-      ) : null}
-      {visitors.items.length > 0 ? (
-        <ActivityTable
-          title="Visitor days"
-          columns={["Day", "First seen", "Last seen", "Source", "Landing page"]}
-          rows={visitors.items.map((item) => [
-            item.day,
-            londonTime.format(new Date(item.firstSeenAt)),
-            londonTime.format(new Date(item.lastSeenAt)),
-            SOURCE_LABEL[item.source],
-            item.landingPath,
-          ])}
-          nextOffset={visitors.nextOffset}
-          onNext={onNextVisitors}
-        />
-      ) : null}
-    </div>
+    <ActivityDashboard
+      section={tab}
+      onOpen={onOpen}
+      visitors={visitors}
+      pages={pages}
+      today={today}
+      todayVisitors={todayVisitors}
+      todayPageViews={todayPageViews}
+      monthVisitors={monthVisitors}
+      previousVisitors={previousVisitors}
+      previousPageViews={previousPageViews}
+      countries={countries}
+      countriesOther={countriesOther}
+      countryState={countryState}
+      selectedCountry={selectedCountry}
+      onSelectCountry={onSelectCountry}
+    />
   );
 }
 
@@ -489,29 +589,49 @@ function ActivityTable({
 }: {
   title: string;
   columns: string[];
-  rows: string[][];
+  rows: Array<{ cells: string[]; sortValues: string[] }>;
   nextOffset: number | null;
   onNext: () => void;
 }) {
+  const [sort, setSort] = useState<{ index: number; direction: "asc" | "desc" } | null>(null);
+  const ordered = sort
+    ? [...rows].sort((left, right) => {
+        const result = (left.sortValues[sort.index] ?? "").localeCompare(right.sortValues[sort.index] ?? "", "en", { numeric: true });
+        return sort.direction === "asc" ? result : -result;
+      })
+    : rows;
   return (
     <section className="space-y-3">
       <h3 className="text-sm font-semibold text-navy-900">{title}</h3>
+      <p className="text-xs text-slate-500">Column sorting applies to this page of results. Times are Europe/London.</p>
       <div className="overflow-x-auto">
         <table className="min-w-full border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-slate-200">
-              {columns.map((column) => (
-                <th key={column} className="py-2 pr-4 font-semibold text-navy-900">
-                  {column}
+              {columns.map((column, index) => (
+                <th key={column} scope="col" aria-sort={sort?.index === index ? (sort.direction === "asc" ? "ascending" : "descending") : "none"} className="px-3 py-3 font-semibold text-navy-900">
+                  <button
+                    type="button"
+                    className="whitespace-nowrap font-semibold hover:text-accent"
+                    onClick={() =>
+                      setSort((current) =>
+                        current?.index === index
+                          ? { index, direction: current.direction === "asc" ? "desc" : "asc" }
+                          : { index, direction: "asc" },
+                      )
+                    }
+                  >
+                    {column}
+                  </button>
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, index) => (
+            {ordered.map((row, index) => (
               <tr key={`${title}-${index}`} className="border-b border-slate-100">
-                {row.map((cell, cellIndex) => (
-                  <td key={`${title}-${index}-${cellIndex}`} className="py-2 pr-4">
+                {row.cells.map((cell, cellIndex) => (
+                  <td key={`${title}-${index}-${cellIndex}`} className="whitespace-nowrap px-3 py-3 align-top text-slate-700">
                     {cell}
                   </td>
                 ))}

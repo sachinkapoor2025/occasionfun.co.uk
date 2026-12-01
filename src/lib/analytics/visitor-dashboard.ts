@@ -8,15 +8,17 @@
 import { addLondonDays, londonDate, validateReportRange } from "./dates";
 import { DEVICE_VALUES, SOURCE_VALUES, type DeviceCategory, type TrafficSource } from "./event-core";
 
-export const TRAFFIC_BUCKETS = ["direct", "search", "referral", "social", "other"] as const;
+export const TRAFFIC_BUCKETS = ["direct", "search", "social", "referral", "campaign", "internal", "other"] as const;
 export type TrafficBucket = (typeof TRAFFIC_BUCKETS)[number];
 
 export const TRAFFIC_BUCKET_LABEL: Record<TrafficBucket, string> = {
   direct: "Direct",
   search: "Organic search",
-  referral: "Referral",
   social: "Social",
-  other: "Other",
+  referral: "Referral",
+  campaign: "Campaign",
+  internal: "Internal",
+  other: "Other / unknown",
 };
 
 export const DEVICE_LABEL: Record<DeviceCategory, string> = {
@@ -112,18 +114,67 @@ const POSITIONS: Record<string, { latitude: number; longitude: number }> = {
 };
 
 export function bucketSource(source: TrafficSource): TrafficBucket {
-  if (source === "direct" || source === "search" || source === "referral" || source === "social") return source;
+  if (
+    source === "direct" ||
+    source === "search" ||
+    source === "social" ||
+    source === "referral" ||
+    source === "campaign" ||
+    source === "internal"
+  ) {
+    return source;
+  }
   return "other";
 }
 
 export function trafficBuckets(counts: SourceCounts): Record<TrafficBucket, number> {
-  const buckets: Record<TrafficBucket, number> = { direct: 0, search: 0, referral: 0, social: 0, other: 0 };
+  const buckets: Record<TrafficBucket, number> = {
+    direct: 0,
+    search: 0,
+    social: 0,
+    referral: 0,
+    campaign: 0,
+    internal: 0,
+    other: 0,
+  };
   for (const source of SOURCE_VALUES) buckets[bucketSource(source)] += counts[source];
   return buckets;
 }
 
-export function otherSourceDetail(counts: SourceCounts): { internal: number; campaign: number } {
-  return { internal: counts.internal, campaign: counts.campaign };
+export type TrafficShare = {
+  id: TrafficBucket;
+  label: string;
+  count: number;
+  share: number | null;
+  externalShare: number | null;
+};
+
+/** Shares use stored source counts. Internal stays out of the external denominator. */
+export function trafficShares(counts: SourceCounts): { rows: TrafficShare[]; total: number; externalTotal: number } {
+  const buckets = trafficBuckets(counts);
+  const total = TRAFFIC_BUCKETS.reduce((sum, id) => sum + buckets[id], 0);
+  const externalTotal = total - buckets.internal;
+  return {
+    total,
+    externalTotal,
+    rows: TRAFFIC_BUCKETS.map((id) => ({
+      id,
+      label: TRAFFIC_BUCKET_LABEL[id],
+      count: buckets[id],
+      share: shareOf(buckets[id], total),
+      externalShare: id === "internal" ? null : shareOf(buckets[id], externalTotal),
+    })),
+  };
+}
+
+export function pageVisitorLabel(pageViews: number, visitors: number): "Not available" | string {
+  if (pageViews > 0 && visitors <= 0) return "Not available";
+  return String(visitors);
+}
+
+function shareOf(part: number, total: number): number | null {
+  if (total <= 0) return null;
+  return Math.round((part / total) * 1000) / 10;
 }
 
 export function pagesPerVisitor(pageViews: number | null, visitors: number | null): number | null {

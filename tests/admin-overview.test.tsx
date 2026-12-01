@@ -112,4 +112,46 @@ describe("admin overview counts", () => {
     });
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
   });
+
+  it("explains each figure and opens the matching section", async () => {
+    fetchEnquirySummary.mockResolvedValue(enquiry);
+    fetchVisitorActivity.mockResolvedValue(visitors(3));
+    fetchConversations.mockResolvedValue({ status: "ok", items: [], cursor: null });
+
+    render(<AdminPanel health="ok" onSignOut={async () => undefined} />);
+
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeVisible();
+    expect(screen.getByText(/Monitor website visitors, contact form enquiries/)).toBeVisible();
+    expect(screen.getByRole("tooltip", { name: /latest 90 London days/ })).toHaveTextContent(
+      "People who chose essential cookies only are not included",
+    );
+    expect(screen.getByRole("tooltip", { name: /not a count of unread enquiries/ })).toBeVisible();
+    expect(screen.getByRole("tooltip", { name: /not limited to a date range/ })).toBeVisible();
+    expect(screen.getByRole("tooltip", { name: /too long to count completely/ })).toBeVisible();
+    expect(screen.getByRole("tooltip", { name: "Opens Visitors & Activity." })).toBeVisible();
+    expect(screen.getByRole("tooltip", { name: "Opens the Visitors & Activity section." })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "No combined activity list is available" })).toBeVisible();
+    expect(screen.queryByText(/ago/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /View enquiries/ }));
+
+    expect(screen.getByRole("heading", { name: "Enquiries", level: 1 })).toBeVisible();
+  });
+
+  it("keeps the figures in a loading or disconnected state without inventing numbers", () => {
+    fetchEnquirySummary.mockReturnValue(new Promise(() => undefined));
+    fetchVisitorActivity.mockReturnValue(new Promise(() => undefined));
+    fetchConversations.mockReturnValue(new Promise(() => undefined));
+
+    const { unmount } = render(<AdminPanel health="ok" onSignOut={async () => undefined} />);
+    expect(figure("Total visitors")).toBe("Loading…");
+    expect(figure("Total enquiries")).toBe("Loading…");
+    unmount();
+
+    render(<AdminPanel health="unavailable" onSignOut={async () => undefined} />);
+    expect(figure("Chatbot conversations")).toBe("Not connected");
+    expect(screen.getByRole("heading", { name: "No combined activity list is available" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /View conversations/ }));
+    expect(screen.getByRole("heading", { name: "Chatbot Conversations", level: 1 })).toBeVisible();
+  });
 });

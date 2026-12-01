@@ -63,7 +63,7 @@ describe("visitors and activity board", () => {
     fetchPageViewActivity.mockResolvedValue({ status: "ok", activity: pages() });
     renderBoard();
     expect(await screen.findByText(/No consent-authorised analytics records are currently available/)).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Total unique visitors" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Unique visitors" })).toBeNull();
     expect(fetchVisitorActivity).toHaveBeenCalledWith("access-token", {
       start: "2026-11-18",
       end: "2026-11-24",
@@ -121,16 +121,18 @@ describe("visitors and activity board", () => {
       },
     });
     renderBoard();
-    expect(await screen.findByRole("heading", { name: "Total unique visitors" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Returning visitors" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Most visited pages" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Unique visitors" })).toBeVisible();
+    expect(screen.getByText(/Returning visitors: 1/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Page views" })).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
     expect(screen.getAllByText("/contact").length).toBeGreaterThan(0);
     expect(screen.getByText("www.google.com")).toBeVisible();
     expect(screen.getByRole("button", { name: "Next page views" })).toBeVisible();
     expect(document.body.textContent).not.toContain("visitorId");
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
     fireEvent.click(screen.getByRole("radio", { name: "Last 15 days" }));
     expect(await screen.findByRole("heading", { name: "Visitors today" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Total page views" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Page views" })).toBeVisible();
     await waitFor(() => {
       expect(fetchPageViewActivity).toHaveBeenCalledWith("access-token", {
         start: "2026-11-10",
@@ -164,7 +166,106 @@ describe("visitors and activity board", () => {
       },
     });
     renderBoard();
-    expect(await screen.findByRole("table")).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Unique visitors" })).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    expect(screen.getByRole("table")).toBeVisible();
     expect(screen.getByRole("table").parentElement).toHaveClass("overflow-x-auto");
+  });
+
+  it("keeps the selected tab when the reporting period changes", async () => {
+    fetchVisitorActivity.mockResolvedValue({ status: "ok", activity: visitors({ recordedVisitors: 1, visitorDays: 1 }) });
+    fetchPageViewActivity.mockResolvedValue({ status: "ok", activity: pages({ pageViews: 1 }) });
+    renderBoard();
+    expect(await screen.findByRole("heading", { name: "Unique visitors" })).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Traffic Sources" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Last 15 days" }));
+    expect(screen.getByRole("tab", { name: "Traffic Sources" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => {
+      expect(fetchPageViewActivity).toHaveBeenCalledWith("access-token", {
+        start: "2026-11-10",
+        end: "2026-11-24",
+        limit: 25,
+      });
+    });
+  });
+
+  it("moves between tabs from the keyboard", () => {
+    fetchVisitorActivity.mockReturnValue(new Promise(() => undefined));
+    fetchPageViewActivity.mockReturnValue(new Promise(() => undefined));
+    renderBoard();
+    const overview = screen.getByRole("tab", { name: "Overview" });
+    overview.focus();
+    fireEvent.keyDown(overview, { key: "ArrowRight" });
+    const sources = screen.getByRole("tab", { name: "Traffic Sources" });
+    expect(sources).toHaveAttribute("aria-selected", "true");
+    expect(sources).toHaveFocus();
+    fireEvent.keyDown(sources, { key: "End" });
+    expect(screen.getByRole("tab", { name: "Activity" })).toHaveFocus();
+  });
+
+  it("shows an unavailable page visitor count instead of zero", async () => {
+    fetchVisitorActivity.mockResolvedValue({ status: "ok", activity: visitors({ recordedVisitors: 4, visitorDays: 4 }) });
+    fetchPageViewActivity.mockResolvedValue({
+      status: "ok",
+      activity: pages({
+        pageViews: 4,
+        pages: [{ path: "/contact", pageViews: 4, visitors: 0 }],
+      }),
+    });
+    renderBoard();
+    expect(await screen.findByRole("heading", { name: "Unique visitors" })).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Pages" }));
+    expect(screen.getByText(/Visitors: Not available/)).toBeVisible();
+    expect(screen.queryByText(/Visitors: 0/)).toBeNull();
+  });
+
+  it("shows the country empty state and a stored country fixture", async () => {
+    fetchVisitorActivity.mockResolvedValue({ status: "ok", activity: visitors({ recordedVisitors: 3, visitorDays: 3 }) });
+    fetchPageViewActivity.mockResolvedValue({ status: "ok", activity: pages({ pageViews: 4 }) });
+    renderBoard();
+    expect(await screen.findByRole("heading", { name: "Countries reached" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Countries reached" }).closest("article")).toHaveTextContent("Unavailable");
+    fireEvent.click(screen.getByRole("tab", { name: "Geography" }));
+    expect(screen.getByText("Country counters could not be loaded. No countries are highlighted.")).toBeVisible();
+    cleanup();
+    fetchAggregateSummary.mockResolvedValueOnce({
+      status: "ok",
+      report: {
+        countries: [
+          { country: "GB", pageViews: 4, visits: 3 },
+          { country: "ZZ", pageViews: 1, visits: 1 },
+        ],
+        countriesOther: { pageViews: 0, visits: 0 },
+      },
+    } as never);
+    renderBoard();
+    expect(await screen.findByRole("heading", { name: "Countries reached" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Countries reached" }).closest("article")).toHaveTextContent("1");
+    fireEvent.click(screen.getByRole("tab", { name: "Geography" }));
+    expect(screen.getAllByRole("button", { name: /United Kingdom/ }).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain("ZZ");
+  });
+
+  it("offers another attempt when visitor records fail to load", async () => {
+    fetchVisitorActivity.mockResolvedValue({ status: "unavailable" });
+    fetchPageViewActivity.mockResolvedValue({ status: "unavailable" });
+    renderBoard();
+    expect(await screen.findByText("Visitor records could not be loaded.")).toBeVisible();
+    const before = fetchVisitorActivity.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(fetchVisitorActivity.mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+
+  it("expands the collection explanation without leaving the page", async () => {
+    fetchVisitorActivity.mockResolvedValue({ status: "ok", activity: visitors() });
+    fetchPageViewActivity.mockResolvedValue({ status: "ok", activity: pages() });
+    renderBoard();
+    const toggle = await screen.findByRole("button", { name: /How visitor data is collected/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(screen.getByText(/not written to the visitor tables/)).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
   });
 });
