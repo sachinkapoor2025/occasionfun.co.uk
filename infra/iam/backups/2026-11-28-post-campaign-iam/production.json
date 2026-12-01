@@ -1,0 +1,10 @@
+{
+  "attached": {
+    "AttachedPolicies": []
+  },
+  "inline": {
+    "PolicyNames": [
+      "OccasionFunProductionCloudFormationExecution"
+    ]
+  }
+}

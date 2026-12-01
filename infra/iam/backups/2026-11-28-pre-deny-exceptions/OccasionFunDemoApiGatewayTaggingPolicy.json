@@ -1,0 +1,36 @@
+{
+  "meta": {
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunDemoApiGatewayTaggingPolicy",
+    "DefaultVersionId": "v1",
+    "AttachmentCount": 1
+  },
+  "document": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "AllowDemoAdminHttpApiTagOnCreate",
+        "Effect": "Allow",
+        "Action": "apigateway:POST",
+        "Resource": "arn:aws:apigateway:eu-west-2::/tags/arn%3Aaws%3Aapigateway%3Aeu-west-2%3A%3A%2Fv2%2Fapis%2F*",
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "eu-west-2"
+          }
+        }
+      },
+      {
+        "Sid": "DenyTagProtectedHttpApis",
+        "Effect": "Deny",
+        "Action": "apigateway:POST",
+        "Resource": [
+          "arn:aws:apigateway:eu-west-2::/tags/arn%3Aaws%3Aapigateway%3Aeu-west-2%3A%3A%2Fv2%2Fapis%2F0e6zpkvbkj*",
+          "arn:aws:apigateway:eu-west-2::/tags/arn%3Aaws%3Aapigateway%3Aeu-west-2%3A%3A%2Fv2%2Fapis%2Fk20xd6a2pd*",
+          "arn:aws:apigateway:eu-west-2::/tags/arn%3Aaws%3Aapigateway%3Aeu-west-2%3A%3A%2Fv2%2Fapis%2F5qzima7ctj*",
+          "arn:aws:apigateway:eu-west-2::/tags/arn%3Aaws%3Aapigateway%3Aeu-west-2%3A%3A%2Fv2%2Fapis%2Fwk0xtcqx64*",
+          "arn:aws:apigateway:eu-west-2::/tags/arn%3Aaws%3Aapigateway%3Aeu-west-2%3A%3A%2Fv2%2Fapis%2Ffj0bl5mtoa*",
+          "arn:aws:apigateway:eu-west-2::/tags/arn%3Aaws%3Aapigateway%3Aeu-west-2%3A%3A%2Fv2%2Fapis%2Fo907brax3b*"
+        ]
+      }
+    ]
+  }
+}

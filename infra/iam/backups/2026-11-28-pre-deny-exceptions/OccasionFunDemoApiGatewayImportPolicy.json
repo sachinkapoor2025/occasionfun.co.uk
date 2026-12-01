@@ -1,0 +1,23 @@
+{
+  "meta": {
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunDemoApiGatewayImportPolicy",
+    "DefaultVersionId": "v1",
+    "AttachmentCount": 1
+  },
+  "document": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "AllowDemoAdminHttpApiImport",
+        "Effect": "Allow",
+        "Action": "apigateway:PUT",
+        "Resource": "arn:aws:apigateway:eu-west-2::/apis",
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "eu-west-2"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,174 @@
+{
+  "meta": {
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunDemoMarketingCampaignsPolicy",
+    "DefaultVersionId": "v1",
+    "AttachmentCount": 1
+  },
+  "versions": [
+    {
+      "id": "v1",
+      "default": true
+    }
+  ],
+  "entities": [
+    "occasionfun-cloudformation-demo"
+  ],
+  "document": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "DemoMarketingCampaignTables",
+        "Effect": "Allow",
+        "Action": [
+          "dynamodb:CreateTable",
+          "dynamodb:DescribeTable",
+          "dynamodb:DescribeContinuousBackups",
+          "dynamodb:DescribeTimeToLive",
+          "dynamodb:UpdateTable",
+          "dynamodb:UpdateContinuousBackups",
+          "dynamodb:UpdateTimeToLive",
+          "dynamodb:ListTagsOfResource",
+          "dynamodb:TagResource"
+        ],
+        "Resource": [
+          "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-demo-marketing-directory",
+          "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-demo-marketing-campaigns"
+        ]
+      },
+      {
+        "Sid": "DemoMarketingCampaignRoles",
+        "Effect": "Allow",
+        "Action": [
+          "iam:CreateRole",
+          "iam:DeleteRole",
+          "iam:GetRole",
+          "iam:TagRole",
+          "iam:PutRolePolicy",
+          "iam:GetRolePolicy",
+          "iam:DeleteRolePolicy",
+          "iam:ListRolePolicies"
+        ],
+        "Resource": [
+          "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-send",
+          "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-schedule",
+          "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-unsubscribe"
+        ]
+      },
+      {
+        "Sid": "DemoMarketingCampaignPassRole",
+        "Effect": "Allow",
+        "Action": "iam:PassRole",
+        "Resource": [
+          "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-send",
+          "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-schedule",
+          "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-unsubscribe"
+        ],
+        "Condition": {
+          "StringEquals": {
+            "iam:PassedToService": "lambda.amazonaws.com"
+          }
+        }
+      },
+      {
+        "Sid": "DemoMarketingCampaignFunctions",
+        "Effect": "Allow",
+        "Action": [
+          "lambda:CreateFunction",
+          "lambda:DeleteFunction",
+          "lambda:GetFunction",
+          "lambda:GetFunctionConfiguration",
+          "lambda:UpdateFunctionCode",
+          "lambda:UpdateFunctionConfiguration",
+          "lambda:GetPolicy",
+          "lambda:AddPermission",
+          "lambda:RemovePermission",
+          "lambda:ListTags",
+          "lambda:TagResource",
+          "lambda:UntagResource"
+        ],
+        "Resource": [
+          "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-send",
+          "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-schedule",
+          "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-unsubscribe"
+        ]
+      },
+      {
+        "Sid": "DemoMarketingCreateEventSourceMapping",
+        "Effect": "Allow",
+        "Action": "lambda:CreateEventSourceMapping",
+        "Resource": "*",
+        "Condition": {
+          "StringEquals": {
+            "lambda:FunctionArn": "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-send"
+          }
+        }
+      },
+      {
+        "Sid": "DemoMarketingEventSourceMapping",
+        "Effect": "Allow",
+        "Action": [
+          "lambda:GetEventSourceMapping",
+          "lambda:UpdateEventSourceMapping",
+          "lambda:DeleteEventSourceMapping"
+        ],
+        "Resource": "arn:aws:lambda:eu-west-2:796174527529:event-source-mapping:*",
+        "Condition": {
+          "StringEquals": {
+            "lambda:FunctionArn": "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-send"
+          }
+        }
+      },
+      {
+        "Sid": "DemoMarketingScheduleRule",
+        "Effect": "Allow",
+        "Action": [
+          "events:DescribeRule",
+          "events:PutRule",
+          "events:DeleteRule",
+          "events:PutTargets",
+          "events:RemoveTargets",
+          "events:ListTargetsByRule",
+          "events:ListTagsForResource",
+          "events:TagResource",
+          "events:UntagResource"
+        ],
+        "Resource": "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-demo-marketing-schedule"
+      },
+      {
+        "Sid": "DemoMarketingQueues",
+        "Effect": "Allow",
+        "Action": [
+          "sqs:CreateQueue",
+          "sqs:DeleteQueue",
+          "sqs:GetQueueAttributes",
+          "sqs:SetQueueAttributes",
+          "sqs:GetQueueUrl",
+          "sqs:ListQueueTags",
+          "sqs:TagQueue",
+          "sqs:UntagQueue"
+        ],
+        "Resource": [
+          "arn:aws:sqs:eu-west-2:796174527529:occasionfun-co-uk-demo-marketing-send",
+          "arn:aws:sqs:eu-west-2:796174527529:occasionfun-co-uk-demo-marketing-send-dlq"
+        ]
+      },
+      {
+        "Sid": "DemoMarketingCampaignLogs",
+        "Effect": "Allow",
+        "Action": [
+          "logs:CreateLogGroup",
+          "logs:DeleteLogGroup",
+          "logs:PutRetentionPolicy",
+          "logs:ListTagsForResource",
+          "logs:TagResource",
+          "logs:UntagResource"
+        ],
+        "Resource": [
+          "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-send",
+          "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-schedule",
+          "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe"
+        ]
+      }
+    ]
+  }
+}

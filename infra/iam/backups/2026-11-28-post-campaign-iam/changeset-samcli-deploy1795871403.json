@@ -1,0 +1,748 @@
+{
+  "ChangeSetId": "arn:aws:cloudformation:eu-west-2:796174527529:changeSet/samcli-deploy1795871403/41d97806-8cb1-455e-9750-14cc925c1e7e",
+  "ChangeSetName": "samcli-deploy1795871403",
+  "StackName": "occasionfun-co-uk-contact",
+  "Status": "CREATE_COMPLETE",
+  "StatusReason": null,
+  "ExecutionStatus": "AVAILABLE",
+  "CreationTime": "2026-11-28T13:10:04.913000+00:00",
+  "Parameters": [
+    {
+      "ParameterKey": "AllowedOrigins",
+      "ParameterValue": "https://occasionfun.co.uk,https://www.occasionfun.co.uk,https://d2oib89bmco9su.amplifyapp.com,https://demo.d2oib89bmco9su.amplifyapp.com"
+    },
+    {
+      "ParameterKey": "Environment",
+      "ParameterValue": "demo"
+    },
+    {
+      "ParameterKey": "SmtpSecretArn",
+      "ParameterValue": "arn:aws:secretsmanager:eu-west-2:796174527529:secret:occasionfun-co-uk/contact/smtp-32Px2G"
+    },
+    {
+      "ParameterKey": "AdminDeploymentPhase",
+      "ParameterValue": "api"
+    },
+    {
+      "ParameterKey": "AnalyticsDeployment",
+      "ParameterValue": "enabled"
+    }
+  ],
+  "Changes": [
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Modify",
+        "LogicalResourceId": "AdminApiFunction",
+        "PhysicalResourceId": "occasionfun-co-uk-demo-admin-api",
+        "ResourceType": "AWS::Lambda::Function",
+        "Replacement": "False",
+        "Scope": [
+          "Properties"
+        ],
+        "Details": [
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_CREDENTIAL_TABLE_NAME",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Dynamic",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Description",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Description",
+              "BeforeValue": "Protected demo admin routes for health and enquiries.",
+              "AfterValue": "Protected demo admin routes for health, enquiries, and marketing settings.",
+              "AttributeChangeType": "Modify"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_PUBLIC_BASE_URL",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "ResourceAttribute",
+            "CausingEntity": "MarketingPublicHttpApi.ApiEndpoint"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_PUBLIC_BASE_URL",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Dynamic",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_MAIL_FUNCTION_NAME",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "ResourceReference",
+            "CausingEntity": "MarketingMailFunction"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_CAMPAIGN_TABLE_NAME",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Dynamic",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_CREDENTIAL_TABLE_NAME",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "ResourceReference",
+            "CausingEntity": "MarketingCredentialTable"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_MAIL_FUNCTION_NAME",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Dynamic",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_TABLE_NAME",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Dynamic",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_DIRECTORY_TABLE_NAME",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "ResourceReference",
+            "CausingEntity": "MarketingDirectoryTable"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_TABLE_NAME",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "ResourceReference",
+            "CausingEntity": "MarketingSettingsTable"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_CAMPAIGN_TABLE_NAME",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "ResourceReference",
+            "CausingEntity": "MarketingCampaignTable"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Code",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Code/S3Key",
+              "BeforeValue": "demo/d0f5e599156e22e51d171347bb3a01cb",
+              "AfterValue": "demo/ce043e8546a8115e764ba21c21b2d8ec",
+              "AttributeChangeType": "Modify"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Environment",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Environment/Variables/MARKETING_DIRECTORY_TABLE_NAME",
+              "AfterValue": "{{changeSet:KNOWN_AFTER_APPLY}}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Dynamic",
+            "ChangeSource": "DirectModification"
+          }
+        ],
+        "BeforeContext": "{\"Properties\":{\"Role\":\"arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-admin-api\",\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"MemorySize\":\"256\",\"Runtime\":\"nodejs24.x\",\"Description\":\"Protected demo admin routes for health and enquiries.\",\"Timeout\":\"15\",\"Handler\":\"handler.api\",\"Environment\":{\"Variables\":{\"LEADS_TABLE_NAME\":\"occasionfun-co-uk-leads\",\"ENVIRONMENT\":\"demo\",\"COGNITO_REGION\":\"eu-west-2\",\"COGNITO_USER_POOL_ID\":\"eu-west-2_Pw5MnHIuu\",\"COGNITO_CLIENT_ID\":\"2coqaaar11pbtkrmqb7geprem9\"}},\"Code\":{\"S3Bucket\":\"aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27\",\"S3Key\":\"demo/d0f5e599156e22e51d171347bb3a01cb\"},\"Tags\":[{\"Value\":\"SAM\",\"Key\":\"lambda:createdBy\"}],\"Architectures\":[\"arm64\"]},\"Metadata\":{\"SamResourceId\":\"AdminApiFunction\"}}",
+        "AfterContext": "{\"Properties\":{\"Role\":\"arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-admin-api\",\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"MemorySize\":\"256\",\"Runtime\":\"nodejs24.x\",\"Description\":\"Protected demo admin routes for health, enquiries, and marketing settings.\",\"Timeout\":\"15\",\"Handler\":\"handler.api\",\"Environment\":{\"Variables\":{\"LEADS_TABLE_NAME\":\"occasionfun-co-uk-leads\",\"MARKETING_CREDENTIAL_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_MAIL_FUNCTION_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"ENVIRONMENT\":\"demo\",\"MARKETING_CAMPAIGN_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"COGNITO_REGION\":\"eu-west-2\",\"MARKETING_PUBLIC_BASE_URL\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_DIRECTORY_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"COGNITO_USER_POOL_ID\":\"eu-west-2_Pw5MnHIuu\",\"COGNITO_CLIENT_ID\":\"2coqaaar11pbtkrmqb7geprem9\",\"MARKETING_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\"}},\"Code\":{\"S3Bucket\":\"aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27\",\"S3Key\":\"demo/ce043e8546a8115e764ba21c21b2d8ec\"},\"Tags\":[{\"Value\":\"SAM\",\"Key\":\"lambda:createdBy\"}],\"Architectures\":[\"arm64\"]},\"Metadata\":{\"SamResourceId\":\"AdminApiFunction\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Modify",
+        "LogicalResourceId": "AdminApiRole",
+        "PhysicalResourceId": "occasionfun-co-uk-demo-admin-api",
+        "ResourceType": "AWS::IAM::Role",
+        "Replacement": "False",
+        "Scope": [
+          "Properties"
+        ],
+        "Details": [
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Policies",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Policies/3",
+              "AfterValue": "{\"PolicyDocument\":\"{\\\"Version\\\":\\\"2012-10-17\\\",\\\"Statement\\\":[{\\\"Effect\\\":\\\"Allow\\\",\\\"Action\\\":\\\"dynamodb:PutItem\\\",\\\"Resource\\\":\\\"{{changeSet:KNOWN_AFTER_APPLY}}\\\"}]}\",\"PolicyName\":\"marketing-credential-write\"}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Policies",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Policies/4",
+              "AfterValue": "{\"PolicyDocument\":\"{\\\"Version\\\":\\\"2012-10-17\\\",\\\"Statement\\\":[{\\\"Effect\\\":\\\"Allow\\\",\\\"Action\\\":\\\"lambda:InvokeFunction\\\",\\\"Resource\\\":\\\"{{changeSet:KNOWN_AFTER_APPLY}}\\\"}]}\",\"PolicyName\":\"marketing-mail-invoke\"}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Policies",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Policies/6",
+              "AfterValue": "{\"PolicyDocument\":\"{\\\"Version\\\":\\\"2012-10-17\\\",\\\"Statement\\\":[{\\\"Effect\\\":\\\"Allow\\\",\\\"Action\\\":[\\\"dynamodb:GetItem\\\",\\\"dynamodb:PutItem\\\",\\\"dynamodb:UpdateItem\\\",\\\"dynamodb:DeleteItem\\\",\\\"dynamodb:Query\\\"],\\\"Resource\\\":[\\\"{{changeSet:KNOWN_AFTER_APPLY}}\\\",\\\"{{changeSet:KNOWN_AFTER_APPLY}}\\\"]}]}\",\"PolicyName\":\"marketing-campaigns\"}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Policies",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Policies/5",
+              "AfterValue": "{\"PolicyDocument\":\"{\\\"Version\\\":\\\"2012-10-17\\\",\\\"Statement\\\":[{\\\"Effect\\\":\\\"Allow\\\",\\\"Action\\\":[\\\"dynamodb:GetItem\\\",\\\"dynamodb:PutItem\\\",\\\"dynamodb:UpdateItem\\\",\\\"dynamodb:DeleteItem\\\",\\\"dynamodb:Query\\\"],\\\"Resource\\\":[\\\"{{changeSet:KNOWN_AFTER_APPLY}}\\\",\\\"{{changeSet:KNOWN_AFTER_APPLY}}\\\"]}]}\",\"PolicyName\":\"marketing-directory\"}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Policies",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Policies/2",
+              "AfterValue": "{\"PolicyDocument\":\"{\\\"Version\\\":\\\"2012-10-17\\\",\\\"Statement\\\":[{\\\"Effect\\\":\\\"Allow\\\",\\\"Action\\\":[\\\"dynamodb:GetItem\\\",\\\"dynamodb:PutItem\\\",\\\"dynamodb:UpdateItem\\\",\\\"dynamodb:DeleteItem\\\",\\\"dynamodb:Query\\\"],\\\"Resource\\\":\\\"{{changeSet:KNOWN_AFTER_APPLY}}\\\"}]}\",\"PolicyName\":\"marketing-settings\"}",
+              "AttributeChangeType": "Add"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          }
+        ],
+        "BeforeContext": "{\"Properties\":{\"RoleName\":\"occasionfun-co-uk-demo-admin-api\",\"AssumeRolePolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}]},\"Policies\":[{\"PolicyName\":\"own-log-group\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"logs:CreateLogStream\",\"logs:PutLogEvents\"],\"Resource\":\"arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-admin-api:*:*\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"existing-leads-enquiries\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:Query\"],\"Resource\":\"arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-leads/index/notification-due\",\"Effect\":\"Allow\"},{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:UpdateItem\"],\"Resource\":\"arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-leads\",\"Effect\":\"Allow\"}]}}]},\"Metadata\":{\"SamResourceId\":\"AdminApiRole\"}}",
+        "AfterContext": "{\"Properties\":{\"RoleName\":\"occasionfun-co-uk-demo-admin-api\",\"AssumeRolePolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}]},\"Policies\":[{\"PolicyName\":\"own-log-group\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"logs:CreateLogStream\",\"logs:PutLogEvents\"],\"Resource\":\"arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-admin-api:*:*\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"existing-leads-enquiries\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:Query\"],\"Resource\":\"arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-leads/index/notification-due\",\"Effect\":\"Allow\"},{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:UpdateItem\"],\"Resource\":\"arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-leads\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-settings\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:UpdateItem\",\"dynamodb:DeleteItem\",\"dynamodb:Query\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-credential-write\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:PutItem\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-mail-invoke\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"lambda:InvokeFunction\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-directory\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:UpdateItem\",\"dynamodb:DeleteItem\",\"dynamodb:Query\"],\"Resource\":[\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"{{changeSet:KNOWN_AFTER_APPLY}}\"],\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-campaigns\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:UpdateItem\",\"dynamodb:DeleteItem\",\"dynamodb:Query\"],\"Resource\":[\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"{{changeSet:KNOWN_AFTER_APPLY}}\"],\"Effect\":\"Allow\"}]}}]},\"Metadata\":{\"SamResourceId\":\"AdminApiRole\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Modify",
+        "LogicalResourceId": "AdminAuthorizerFunction",
+        "PhysicalResourceId": "occasionfun-co-uk-demo-admin-authorizer",
+        "ResourceType": "AWS::Lambda::Function",
+        "Replacement": "False",
+        "Scope": [
+          "Properties"
+        ],
+        "Details": [
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Code",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Code/S3Key",
+              "BeforeValue": "demo/d0f5e599156e22e51d171347bb3a01cb",
+              "AfterValue": "demo/ce043e8546a8115e764ba21c21b2d8ec",
+              "AttributeChangeType": "Modify"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          }
+        ],
+        "BeforeContext": "{\"Properties\":{\"Role\":\"arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-admin-authorizer\",\"FunctionName\":\"occasionfun-co-uk-demo-admin-authorizer\",\"MemorySize\":\"256\",\"Runtime\":\"nodejs22.x\",\"Description\":\"Verifies Cognito access tokens for the demo admin API.\",\"Timeout\":\"5\",\"Handler\":\"handler.authorizer\",\"Environment\":{\"Variables\":{\"ENVIRONMENT\":\"demo\",\"COGNITO_REGION\":\"eu-west-2\",\"COGNITO_USER_POOL_ID\":\"eu-west-2_Pw5MnHIuu\",\"COGNITO_CLIENT_ID\":\"2coqaaar11pbtkrmqb7geprem9\"}},\"Code\":{\"S3Bucket\":\"aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27\",\"S3Key\":\"demo/d0f5e599156e22e51d171347bb3a01cb\"},\"Tags\":[{\"Value\":\"SAM\",\"Key\":\"lambda:createdBy\"}],\"Architectures\":[\"arm64\"]},\"Metadata\":{\"SamResourceId\":\"AdminAuthorizerFunction\"}}",
+        "AfterContext": "{\"Properties\":{\"Role\":\"arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-admin-authorizer\",\"FunctionName\":\"occasionfun-co-uk-demo-admin-authorizer\",\"MemorySize\":\"256\",\"Runtime\":\"nodejs22.x\",\"Description\":\"Verifies Cognito access tokens for the demo admin API.\",\"Timeout\":\"5\",\"Handler\":\"handler.authorizer\",\"Environment\":{\"Variables\":{\"ENVIRONMENT\":\"demo\",\"COGNITO_REGION\":\"eu-west-2\",\"COGNITO_USER_POOL_ID\":\"eu-west-2_Pw5MnHIuu\",\"COGNITO_CLIENT_ID\":\"2coqaaar11pbtkrmqb7geprem9\"}},\"Code\":{\"S3Bucket\":\"aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27\",\"S3Key\":\"demo/ce043e8546a8115e764ba21c21b2d8ec\"},\"Tags\":[{\"Value\":\"SAM\",\"Key\":\"lambda:createdBy\"}],\"Architectures\":[\"arm64\"]},\"Metadata\":{\"SamResourceId\":\"AdminAuthorizerFunction\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Modify",
+        "LogicalResourceId": "AdminHttpApi",
+        "PhysicalResourceId": "0yjlr5feea",
+        "ResourceType": "AWS::ApiGatewayV2::Api",
+        "Replacement": "False",
+        "Scope": [
+          "Properties"
+        ],
+        "Details": [
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "Body",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/Body",
+              "BeforeValue": "{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"components\":{\"securitySchemes\":{\"AdminAccessTokenAuthorizer\":{\"in\":\"header\",\"name\":\"Authorization\",\"x-amazon-apigateway-authorizer\":{\"authorizerUri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-authorizer/invocations\",\"authorizerPayloadFormatVersion\":\"2.0\",\"authorizerResultTtlInSeconds\":\"0\",\"type\":\"request\",\"enableSimpleResponses\":\"true\"},\"type\":\"apiKey\"}}},\"openapi\":\"3.0.1\",\"paths\":{\"/health\":{\"get\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api/invocations\",\"timeoutInMillis\":\"15000\"}}},\"/enquiries\":{\"get\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api/invocations\",\"timeoutInMillis\":\"15000\"}}},\"/enquiries/summary\":{\"get\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api/invocations\",\"timeoutInMillis\":\"15000\"}}},\"/enquiries/{idempotencyKey}\":{\"patch\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api/invocations\",\"timeoutInMillis\":\"15000\"}},\"get\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api/invocations\",\"timeoutInMillis\":\"15000\"}}},\"/analytics/summary\":{\"get\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-report/invocations\",\"timeoutInMillis\":\"15000\"}}}},\"info\":{\"title\":\"OccasionFun demo admin API\",\"version\":\"1.0\"},\"x-amazon-apigateway-cors\":{\"allowMethods\":[\"GET\",\"PATCH\",\"OPTIONS\"],\"allowHeaders\":[\"authorization\",\"content-type\"],\"maxAge\":\"600\",\"allowOrigins\":[\"https://demo.d2oib89bmco9su.amplifyapp.com\",\"https://d2oib89bmco9su.amplifyapp.com\"]},\"tags\":[{\"x-amazon-apigateway-tag-value\":\"SAM\",\"name\":\"httpapi:createdBy\"}]}",
+              "AfterValue": "(Truncated-Signature):961d0e8d30029489919901a65ef9dd5891cd86408111077ad83ac9518b117766",
+              "AttributeChangeType": "Modify"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          }
+        ],
+        "BeforeContext": "{\"Properties\":{\"Body\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"components\":{\"securitySchemes\":{\"AdminAccessTokenAuthorizer\":{\"in\":\"header\",\"name\":\"Authorization\",\"x-amazon-apigateway-authorizer\":{\"authorizerUri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-authorizer/invocations\",\"authorizerPayloadFormatVersion\":\"2.0\",\"authorizerResultTtlInSeconds\":\"0\",\"type\":\"request\",\"enableSimpleResponses\":\"true\"},\"type\":\"apiKey\"}}},\"openapi\":\"3.0.1\",\"paths\":{\"/health\":{\"get\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api/invocations\",\"timeoutInMillis\":\"15000\"}}},\"/enquiries\":{\"get\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api/invocations\",\"timeoutInMillis\":\"15000\"}}},\"/enquiries/summary\":{\"get\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api/invocations\",\"timeoutInMillis\":\"15000\"}}},\"/enquiries/{idempotencyKey}\":{\"patch\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api/invocations\",\"timeoutInMillis\":\"15000\"}},\"get\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api/invocations\",\"timeoutInMillis\":\"15000\"}}},\"/analytics/summary\":{\"get\":{\"security\":[{\"AdminAccessTokenAuthorizer\":[]}],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"arn:aws:apigateway:eu-west-2:lambda:path/2015-03-31/functions/arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-report/invocations\",\"timeoutInMillis\":\"15000\"}}}},\"info\":{\"title\":\"OccasionFun demo admin API\",\"version\":\"1.0\"},\"x-amazon-apigateway-cors\":{\"allowMethods\":[\"GET\",\"PATCH\",\"OPTIONS\"],\"allowHeaders\":[\"authorization\",\"content-type\"],\"maxAge\":\"600\",\"allowOrigins\":[\"https://demo.d2oib89bmco9su.amplifyapp.com\",\"https://d2oib89bmco9su.amplifyapp.com\"]},\"tags\":[{\"x-amazon-apigateway-tag-value\":\"SAM\",\"name\":\"httpapi:createdBy\"}]},\"FailOnWarnings\":\"true\"},\"Metadata\":{\"SamResourceId\":\"AdminHttpApi\"}}",
+        "AfterContext": "{\"Properties\":{\"Body\":\"(Truncated-Signature):961d0e8d30029489919901a65ef9dd5891cd86408111077ad83ac9518b117766\",\"FailOnWarnings\":\"true\"},\"Metadata\":{\"SamResourceId\":\"AdminHttpApi\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingAllowlistPostPermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"arn:aws:execute-api:eu-west-2:796174527529:0yjlr5feea/$default/POST/marketing/allowlist\",\"Principal\":\"apigateway.amazonaws.com\",\"SourceAccount\":\"796174527529\"},\"Metadata\":{\"SamResourceId\":\"MarketingAllowlistPostPermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingCampaignTable",
+        "ResourceType": "AWS::DynamoDB::Table",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"TableName\":\"occasionfun-co-uk-demo-marketing-campaigns\",\"SSESpecification\":{\"SSEEnabled\":\"true\"},\"AttributeDefinitions\":[{\"AttributeType\":\"S\",\"AttributeName\":\"pk\"},{\"AttributeType\":\"S\",\"AttributeName\":\"sk\"},{\"AttributeType\":\"S\",\"AttributeName\":\"gsi1pk\"},{\"AttributeType\":\"S\",\"AttributeName\":\"gsi1sk\"}],\"BillingMode\":\"PAY_PER_REQUEST\",\"GlobalSecondaryIndexes\":[{\"IndexName\":\"status-index\",\"Projection\":{\"ProjectionType\":\"ALL\"},\"KeySchema\":[{\"KeyType\":\"HASH\",\"AttributeName\":\"gsi1pk\"},{\"KeyType\":\"RANGE\",\"AttributeName\":\"gsi1sk\"}]}],\"PointInTimeRecoverySpecification\":{\"PointInTimeRecoveryEnabled\":\"true\"},\"KeySchema\":[{\"KeyType\":\"HASH\",\"AttributeName\":\"pk\"},{\"KeyType\":\"RANGE\",\"AttributeName\":\"sk\"}]},\"Metadata\":{\"SamResourceId\":\"MarketingCampaignTable\"},\"UpdateReplacePolicy\":\"Retain\",\"DeletionPolicy\":\"Retain\"}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingConnectionTestPermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"arn:aws:execute-api:eu-west-2:796174527529:0yjlr5feea/$default/POST/marketing/settings/test-connection\",\"Principal\":\"apigateway.amazonaws.com\",\"SourceAccount\":\"796174527529\"},\"Metadata\":{\"SamResourceId\":\"MarketingConnectionTestPermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingCredentialTable",
+        "ResourceType": "AWS::DynamoDB::Table",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"BillingMode\":\"PAY_PER_REQUEST\",\"TableName\":\"occasionfun-co-uk-demo-marketing-credentials\",\"SSESpecification\":{\"SSEEnabled\":\"true\"},\"PointInTimeRecoverySpecification\":{\"PointInTimeRecoveryEnabled\":\"false\"},\"AttributeDefinitions\":[{\"AttributeType\":\"S\",\"AttributeName\":\"pk\"},{\"AttributeType\":\"S\",\"AttributeName\":\"sk\"}],\"KeySchema\":[{\"KeyType\":\"HASH\",\"AttributeName\":\"pk\"},{\"KeyType\":\"RANGE\",\"AttributeName\":\"sk\"}]},\"Metadata\":{\"SamResourceId\":\"MarketingCredentialTable\"},\"UpdateReplacePolicy\":\"Retain\",\"DeletionPolicy\":\"Retain\"}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingDirectoryTable",
+        "ResourceType": "AWS::DynamoDB::Table",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"TableName\":\"occasionfun-co-uk-demo-marketing-directory\",\"SSESpecification\":{\"SSEEnabled\":\"true\"},\"AttributeDefinitions\":[{\"AttributeType\":\"S\",\"AttributeName\":\"pk\"},{\"AttributeType\":\"S\",\"AttributeName\":\"sk\"},{\"AttributeType\":\"S\",\"AttributeName\":\"gsi1pk\"},{\"AttributeType\":\"S\",\"AttributeName\":\"gsi1sk\"},{\"AttributeType\":\"S\",\"AttributeName\":\"gsi2pk\"}],\"BillingMode\":\"PAY_PER_REQUEST\",\"GlobalSecondaryIndexes\":[{\"IndexName\":\"email-index\",\"Projection\":{\"ProjectionType\":\"ALL\"},\"KeySchema\":[{\"KeyType\":\"HASH\",\"AttributeName\":\"gsi1pk\"},{\"KeyType\":\"RANGE\",\"AttributeName\":\"gsi1sk\"}]},{\"IndexName\":\"token-index\",\"Projection\":{\"ProjectionType\":\"ALL\"},\"KeySchema\":[{\"KeyType\":\"HASH\",\"AttributeName\":\"gsi2pk\"}]}],\"PointInTimeRecoverySpecification\":{\"PointInTimeRecoveryEnabled\":\"true\"},\"KeySchema\":[{\"KeyType\":\"HASH\",\"AttributeName\":\"pk\"},{\"KeyType\":\"RANGE\",\"AttributeName\":\"sk\"}],\"TimeToLiveSpecification\":{\"Enabled\":\"true\",\"AttributeName\":\"expiresAt\"}},\"Metadata\":{\"SamResourceId\":\"MarketingDirectoryTable\"},\"UpdateReplacePolicy\":\"Retain\",\"DeletionPolicy\":\"Retain\"}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingMailFunction",
+        "ResourceType": "AWS::Lambda::Function",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"Role\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"FunctionName\":\"occasionfun-co-uk-demo-marketing-mail\",\"MemorySize\":\"256\",\"Runtime\":\"nodejs24.x\",\"Description\":\"Demo-only marketing SMTP verify and test send. No leads access and no contact SMTP secret.\",\"Timeout\":\"8\",\"Handler\":\"mail.handler\",\"Environment\":{\"Variables\":{\"MARKETING_CREDENTIAL_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_RATE_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\"}},\"Code\":{\"S3Bucket\":\"aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27\",\"S3Key\":\"demo/ce043e8546a8115e764ba21c21b2d8ec\"},\"Tags\":[{\"Value\":\"SAM\",\"Key\":\"lambda:createdBy\"}],\"Architectures\":[\"arm64\"]},\"Metadata\":{\"SamResourceId\":\"MarketingMailFunction\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingMailInvokePermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Action\":\"lambda:InvokeFunction\",\"Principal\":\"arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-admin-api\"},\"Metadata\":{\"SamResourceId\":\"MarketingMailInvokePermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingMailLogGroup",
+        "ResourceType": "AWS::Logs::LogGroup",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"RetentionInDays\":\"30\",\"LogGroupName\":\"/aws/lambda/occasionfun-co-uk-demo-marketing-mail\"},\"Metadata\":{\"SamResourceId\":\"MarketingMailLogGroup\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingMailRole",
+        "ResourceType": "AWS::IAM::Role",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"RoleName\":\"occasionfun-co-uk-demo-marketing-mail\",\"AssumeRolePolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}]},\"Policies\":[{\"PolicyName\":\"own-log-group\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"logs:CreateLogStream\",\"logs:PutLogEvents\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-credential-read\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-rate-limits\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}}]},\"Metadata\":{\"SamResourceId\":\"MarketingMailRole\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingPublicHttpApiApiGatewayDefaultStage",
+        "ResourceType": "AWS::ApiGatewayV2::Stage",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"AutoDeploy\":\"true\",\"StageName\":\"$default\",\"ApiId\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"DefaultRouteSettings\":{\"ThrottlingBurstLimit\":\"5\",\"ThrottlingRateLimit\":\"2\"},\"Tags\":{\"httpapi:createdBy\":\"SAM\"}}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingPublicHttpApi",
+        "ResourceType": "AWS::ApiGatewayV2::Api",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"Body\":{\"openapi\":\"3.0.1\",\"paths\":{\"/u/{token}\":{\"get\":{\"security\":[],\"x-amazon-apigateway-integration\":{\"payloadFormatVersion\":\"2.0\",\"type\":\"aws_proxy\",\"httpMethod\":\"POST\",\"uri\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"timeoutInMillis\":\"8000\"},\"parameters\":[{\"schema\":{\"type\":\"string\"},\"in\":\"path\",\"name\":\"token\",\"required\":\"true\"}]}}},\"info\":{\"title\":\"occasionfun-co-uk-demo-marketing-public\",\"version\":\"1.0\"},\"tags\":[{\"x-amazon-apigateway-tag-value\":\"SAM\",\"name\":\"httpapi:createdBy\"}]}},\"Metadata\":{\"SamResourceId\":\"MarketingPublicHttpApi\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingPublicUnsubscribePermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Principal\":\"apigateway.amazonaws.com\",\"SourceAccount\":\"796174527529\"},\"Metadata\":{\"SamResourceId\":\"MarketingPublicUnsubscribePermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingRateLimitTable",
+        "ResourceType": "AWS::DynamoDB::Table",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"TableName\":\"occasionfun-co-uk-demo-marketing-rate-limits\",\"SSESpecification\":{\"SSEEnabled\":\"true\"},\"AttributeDefinitions\":[{\"AttributeType\":\"S\",\"AttributeName\":\"pk\"},{\"AttributeType\":\"S\",\"AttributeName\":\"sk\"}],\"BillingMode\":\"PAY_PER_REQUEST\",\"PointInTimeRecoverySpecification\":{\"PointInTimeRecoveryEnabled\":\"false\"},\"KeySchema\":[{\"KeyType\":\"HASH\",\"AttributeName\":\"pk\"},{\"KeyType\":\"RANGE\",\"AttributeName\":\"sk\"}],\"TimeToLiveSpecification\":{\"Enabled\":\"true\",\"AttributeName\":\"expiresAt\"}},\"Metadata\":{\"SamResourceId\":\"MarketingRateLimitTable\"},\"UpdateReplacePolicy\":\"Retain\",\"DeletionPolicy\":\"Retain\"}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingScheduleFunction",
+        "ResourceType": "AWS::Lambda::Function",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"Role\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"FunctionName\":\"occasionfun-co-uk-demo-marketing-schedule\",\"MemorySize\":\"256\",\"Runtime\":\"nodejs24.x\",\"Description\":\"Starts due demo campaigns and requeues paused work. No SMTP credential access.\",\"Timeout\":\"30\",\"Handler\":\"schedule.handler\",\"Environment\":{\"Variables\":{\"MARKETING_SEND_QUEUE_URL\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_CAMPAIGN_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_PUBLIC_BASE_URL\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_DIRECTORY_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\"}},\"Code\":{\"S3Bucket\":\"aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27\",\"S3Key\":\"demo/ce043e8546a8115e764ba21c21b2d8ec\"},\"Tags\":[{\"Value\":\"SAM\",\"Key\":\"lambda:createdBy\"}],\"Architectures\":[\"arm64\"]},\"Metadata\":{\"SamResourceId\":\"MarketingScheduleFunction\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingScheduleLogGroup",
+        "ResourceType": "AWS::Logs::LogGroup",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"RetentionInDays\":\"30\",\"LogGroupName\":\"/aws/lambda/occasionfun-co-uk-demo-marketing-schedule\"},\"Metadata\":{\"SamResourceId\":\"MarketingScheduleLogGroup\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSchedulePermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Principal\":\"events.amazonaws.com\"},\"Metadata\":{\"SamResourceId\":\"MarketingSchedulePermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingScheduleRole",
+        "ResourceType": "AWS::IAM::Role",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"RoleName\":\"occasionfun-co-uk-demo-marketing-schedule\",\"AssumeRolePolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}]},\"Policies\":[{\"PolicyName\":\"own-log-group\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"logs:CreateLogStream\",\"logs:PutLogEvents\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-directory\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:UpdateItem\",\"dynamodb:Query\"],\"Resource\":[\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"{{changeSet:KNOWN_AFTER_APPLY}}\"],\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-campaigns\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:UpdateItem\",\"dynamodb:Query\"],\"Resource\":[\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"{{changeSet:KNOWN_AFTER_APPLY}}\"],\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-send-enqueue\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"sqs:SendMessage\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}}]},\"Metadata\":{\"SamResourceId\":\"MarketingScheduleRole\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingScheduleRule",
+        "ResourceType": "AWS::Events::Rule",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"ScheduleExpression\":\"rate(1 minute)\",\"Targets\":[{\"Id\":\"marketing-schedule\",\"Arn\":\"{{changeSet:KNOWN_AFTER_APPLY}}\"}],\"State\":\"ENABLED\",\"Name\":\"occasionfun-co-uk-demo-marketing-schedule\"},\"Metadata\":{\"SamResourceId\":\"MarketingScheduleRule\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSendDeadLetterQueue",
+        "ResourceType": "AWS::SQS::Queue",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"QueueName\":\"occasionfun-co-uk-demo-marketing-send-dlq\",\"MessageRetentionPeriod\":\"1209600\"},\"Metadata\":{\"SamResourceId\":\"MarketingSendDeadLetterQueue\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSendEventSource",
+        "ResourceType": "AWS::Lambda::EventSourceMapping",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"BatchSize\":\"5\",\"EventSourceArn\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"FunctionResponseTypes\":[\"ReportBatchItemFailures\"],\"MaximumBatchingWindowInSeconds\":\"1\"},\"Metadata\":{\"SamResourceId\":\"MarketingSendEventSource\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSendFunction",
+        "ResourceType": "AWS::Lambda::Function",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"Role\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MemorySize\":\"256\",\"FunctionName\":\"occasionfun-co-uk-demo-marketing-send\",\"Runtime\":\"nodejs24.x\",\"Description\":\"Demo marketing queue worker. No leads access and no contact SMTP secret.\",\"Timeout\":\"20\",\"Handler\":\"send.handler\",\"Environment\":{\"Variables\":{\"MARKETING_CREDENTIAL_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_CAMPAIGN_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_PUBLIC_BASE_URL\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_DIRECTORY_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_SMTP_MAX_PER_MINUTE\":\"30\"}},\"ReservedConcurrentExecutions\":\"2\",\"Code\":{\"S3Bucket\":\"aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27\",\"S3Key\":\"demo/ce043e8546a8115e764ba21c21b2d8ec\"},\"Tags\":[{\"Value\":\"SAM\",\"Key\":\"lambda:createdBy\"}],\"Architectures\":[\"arm64\"]},\"Metadata\":{\"SamResourceId\":\"MarketingSendFunction\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSendLogGroup",
+        "ResourceType": "AWS::Logs::LogGroup",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"RetentionInDays\":\"30\",\"LogGroupName\":\"/aws/lambda/occasionfun-co-uk-demo-marketing-send\"},\"Metadata\":{\"SamResourceId\":\"MarketingSendLogGroup\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSendQueue",
+        "ResourceType": "AWS::SQS::Queue",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"RedrivePolicy\":{\"maxReceiveCount\":\"5\",\"deadLetterTargetArn\":\"{{changeSet:KNOWN_AFTER_APPLY}}\"},\"QueueName\":\"occasionfun-co-uk-demo-marketing-send\",\"VisibilityTimeout\":\"90\"},\"Metadata\":{\"SamResourceId\":\"MarketingSendQueue\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSendRole",
+        "ResourceType": "AWS::IAM::Role",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"RoleName\":\"occasionfun-co-uk-demo-marketing-send\",\"AssumeRolePolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}]},\"Policies\":[{\"PolicyName\":\"own-log-group\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"logs:CreateLogStream\",\"logs:PutLogEvents\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-directory\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:UpdateItem\",\"dynamodb:Query\"],\"Resource\":[\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"{{changeSet:KNOWN_AFTER_APPLY}}\"],\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-campaigns\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:UpdateItem\",\"dynamodb:Query\"],\"Resource\":[\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"{{changeSet:KNOWN_AFTER_APPLY}}\"],\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-credential-read\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-settings-read\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-send-queue\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"sqs:ReceiveMessage\",\"sqs:DeleteMessage\",\"sqs:GetQueueAttributes\",\"sqs:ChangeMessageVisibility\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}}]},\"Metadata\":{\"SamResourceId\":\"MarketingSendRole\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSenderPostPermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"arn:aws:execute-api:eu-west-2:796174527529:0yjlr5feea/$default/POST/marketing/senders/*\",\"Principal\":\"apigateway.amazonaws.com\",\"SourceAccount\":\"796174527529\"},\"Metadata\":{\"SamResourceId\":\"MarketingSenderPostPermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSendersPostPermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"arn:aws:execute-api:eu-west-2:796174527529:0yjlr5feea/$default/POST/marketing/senders\",\"Principal\":\"apigateway.amazonaws.com\",\"SourceAccount\":\"796174527529\"},\"Metadata\":{\"SamResourceId\":\"MarketingSendersPostPermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSettingsGetPermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"arn:aws:execute-api:eu-west-2:796174527529:0yjlr5feea/$default/GET/marketing/settings\",\"Principal\":\"apigateway.amazonaws.com\",\"SourceAccount\":\"796174527529\"},\"Metadata\":{\"SamResourceId\":\"MarketingSettingsGetPermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSettingsPostPermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"arn:aws:execute-api:eu-west-2:796174527529:0yjlr5feea/$default/POST/marketing/settings\",\"Principal\":\"apigateway.amazonaws.com\",\"SourceAccount\":\"796174527529\"},\"Metadata\":{\"SamResourceId\":\"MarketingSettingsPostPermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingSettingsTable",
+        "ResourceType": "AWS::DynamoDB::Table",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"TableName\":\"occasionfun-co-uk-demo-marketing-settings\",\"SSESpecification\":{\"SSEEnabled\":\"true\"},\"AttributeDefinitions\":[{\"AttributeType\":\"S\",\"AttributeName\":\"pk\"},{\"AttributeType\":\"S\",\"AttributeName\":\"sk\"}],\"BillingMode\":\"PAY_PER_REQUEST\",\"PointInTimeRecoverySpecification\":{\"PointInTimeRecoveryEnabled\":\"true\"},\"KeySchema\":[{\"KeyType\":\"HASH\",\"AttributeName\":\"pk\"},{\"KeyType\":\"RANGE\",\"AttributeName\":\"sk\"}],\"TimeToLiveSpecification\":{\"Enabled\":\"true\",\"AttributeName\":\"expiresAt\"}},\"Metadata\":{\"SamResourceId\":\"MarketingSettingsTable\"},\"UpdateReplacePolicy\":\"Retain\",\"DeletionPolicy\":\"Retain\"}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingTestEmailPermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"arn:aws:execute-api:eu-west-2:796174527529:0yjlr5feea/$default/POST/marketing/settings/test-email\",\"Principal\":\"apigateway.amazonaws.com\",\"SourceAccount\":\"796174527529\"},\"Metadata\":{\"SamResourceId\":\"MarketingTestEmailPermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingUnsubscribeFunction",
+        "ResourceType": "AWS::Lambda::Function",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"Role\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"FunctionName\":\"occasionfun-co-uk-demo-marketing-unsubscribe\",\"MemorySize\":\"256\",\"Runtime\":\"nodejs24.x\",\"Description\":\"Public demo unsubscribe. No admin credentials and no SMTP secret.\",\"Timeout\":\"8\",\"Handler\":\"unsubscribe.handler\",\"Environment\":{\"Variables\":{\"MARKETING_CAMPAIGN_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"MARKETING_DIRECTORY_TABLE_NAME\":\"{{changeSet:KNOWN_AFTER_APPLY}}\"}},\"Code\":{\"S3Bucket\":\"aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27\",\"S3Key\":\"demo/ce043e8546a8115e764ba21c21b2d8ec\"},\"Tags\":[{\"Value\":\"SAM\",\"Key\":\"lambda:createdBy\"}],\"Architectures\":[\"arm64\"]},\"Metadata\":{\"SamResourceId\":\"MarketingUnsubscribeFunction\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingUnsubscribeLogGroup",
+        "ResourceType": "AWS::Logs::LogGroup",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"RetentionInDays\":\"30\",\"LogGroupName\":\"/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe\"},\"Metadata\":{\"SamResourceId\":\"MarketingUnsubscribeLogGroup\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingUnsubscribeRole",
+        "ResourceType": "AWS::IAM::Role",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"RoleName\":\"occasionfun-co-uk-demo-marketing-unsubscribe\",\"AssumeRolePolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"}}]},\"Policies\":[{\"PolicyName\":\"own-log-group\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"logs:CreateLogStream\",\"logs:PutLogEvents\"],\"Resource\":\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"Effect\":\"Allow\"}]}},{\"PolicyName\":\"marketing-directory\",\"PolicyDocument\":{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:UpdateItem\",\"dynamodb:Query\"],\"Resource\":[\"{{changeSet:KNOWN_AFTER_APPLY}}\",\"{{changeSet:KNOWN_AFTER_APPLY}}\"],\"Effect\":\"Allow\"}]}}]},\"Metadata\":{\"SamResourceId\":\"MarketingUnsubscribeRole\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingWorkspaceGetPermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"arn:aws:execute-api:eu-west-2:796174527529:0yjlr5feea/$default/GET/marketing/workspace\",\"Principal\":\"apigateway.amazonaws.com\",\"SourceAccount\":\"796174527529\"},\"Metadata\":{\"SamResourceId\":\"MarketingWorkspaceGetPermission\"}}"
+      }
+    },
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "MarketingWorkspacePostPermission",
+        "ResourceType": "AWS::Lambda::Permission",
+        "Scope": [],
+        "Details": [],
+        "AfterContext": "{\"Properties\":{\"FunctionName\":\"occasionfun-co-uk-demo-admin-api\",\"Action\":\"lambda:InvokeFunction\",\"SourceArn\":\"arn:aws:execute-api:eu-west-2:796174527529:0yjlr5feea/$default/POST/marketing/workspace\",\"Principal\":\"apigateway.amazonaws.com\",\"SourceAccount\":\"796174527529\"},\"Metadata\":{\"SamResourceId\":\"MarketingWorkspacePostPermission\"}}"
+      }
+    }
+  ]
+}

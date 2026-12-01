@@ -1,0 +1,89 @@
+{
+  "PolicyVersion": {
+    "Document": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Sid": "DemoMarketingTables",
+          "Effect": "Allow",
+          "Action": [
+            "dynamodb:CreateTable",
+            "dynamodb:DescribeTable",
+            "dynamodb:DescribeContinuousBackups",
+            "dynamodb:DescribeTimeToLive",
+            "dynamodb:UpdateTable",
+            "dynamodb:UpdateContinuousBackups",
+            "dynamodb:UpdateTimeToLive",
+            "dynamodb:ListTagsOfResource",
+            "dynamodb:TagResource"
+          ],
+          "Resource": [
+            "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-demo-marketing-settings",
+            "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-demo-marketing-credentials",
+            "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-demo-marketing-rate-limits"
+          ]
+        },
+        {
+          "Sid": "DemoMarketingMailRole",
+          "Effect": "Allow",
+          "Action": [
+            "iam:CreateRole",
+            "iam:DeleteRole",
+            "iam:GetRole",
+            "iam:PutRolePolicy",
+            "iam:GetRolePolicy",
+            "iam:DeleteRolePolicy",
+            "iam:ListRolePolicies"
+          ],
+          "Resource": "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-mail"
+        },
+        {
+          "Sid": "DemoMarketingMailPassRole",
+          "Effect": "Allow",
+          "Action": "iam:PassRole",
+          "Resource": "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-mail",
+          "Condition": {
+            "StringEquals": {
+              "iam:PassedToService": "lambda.amazonaws.com"
+            }
+          }
+        },
+        {
+          "Sid": "DemoMarketingMailFunction",
+          "Effect": "Allow",
+          "Action": [
+            "lambda:CreateFunction",
+            "lambda:DeleteFunction",
+            "lambda:GetFunction",
+            "lambda:GetFunctionConfiguration",
+            "lambda:UpdateFunctionCode",
+            "lambda:UpdateFunctionConfiguration",
+            "lambda:GetPolicy",
+            "lambda:AddPermission",
+            "lambda:RemovePermission",
+            "lambda:ListTags",
+            "lambda:TagResource",
+            "lambda:UntagResource"
+          ],
+          "Resource": "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-mail"
+        },
+        {
+          "Sid": "DemoMarketingMailLogs",
+          "Effect": "Allow",
+          "Action": [
+            "logs:CreateLogGroup",
+            "logs:DeleteLogGroup",
+            "logs:PutRetentionPolicy",
+            "logs:ListTagsForResource",
+            "logs:TagResource",
+            "logs:UntagResource"
+          ],
+          "Resource": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-mail"
+        }
+      ]
+    },
+    "VersionId": "v1",
+    "IsDefaultVersion": true,
+    "CreateDate": "2026-11-28T10:11:35+00:00"
+  }
+}

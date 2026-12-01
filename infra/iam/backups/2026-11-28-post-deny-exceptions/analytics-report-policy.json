@@ -1,0 +1,124 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyRoleCreationExceptExistingDemoAndReport",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole"
+      ],
+      "NotResource": [
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-admin-authorizer",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-admin-api",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-ingest",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-measure",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-report",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-mail",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-send",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-schedule",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-unsubscribe"
+      ]
+    },
+    {
+      "Sid": "DenyFunctionCreationExceptExistingDemoAndReport",
+      "Effect": "Deny",
+      "Action": [
+        "lambda:CreateFunction",
+        "lambda:DeleteFunction"
+      ],
+      "NotResource": [
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-authorizer",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-ingest",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-measure",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-report",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-mail",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-send",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-schedule",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-unsubscribe"
+      ]
+    },
+    {
+      "Sid": "DenyLogGroupCreationExceptExistingDemoAndReport",
+      "Effect": "Deny",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:DeleteLogGroup"
+      ],
+      "NotResource": [
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-admin-authorizer",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-admin-api",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-ingest",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-measure",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-measure:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-report",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-report:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-mail",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-send",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-schedule",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe"
+      ]
+    },
+    {
+      "Sid": "AllowReportRole",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:GetRole",
+        "iam:PutRolePolicy",
+        "iam:GetRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:ListRolePolicies"
+      ],
+      "Resource": "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-report"
+    },
+    {
+      "Sid": "AllowReportPassRole",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-report",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "lambda.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "AllowReportFunction",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:CreateFunction",
+        "lambda:DeleteFunction",
+        "lambda:GetFunction",
+        "lambda:GetFunctionConfiguration",
+        "lambda:UpdateFunctionCode",
+        "lambda:UpdateFunctionConfiguration",
+        "lambda:GetPolicy",
+        "lambda:AddPermission",
+        "lambda:RemovePermission",
+        "lambda:ListTags",
+        "lambda:TagResource",
+        "lambda:UntagResource"
+      ],
+      "Resource": "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-report"
+    },
+    {
+      "Sid": "AllowReportLogGroup",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:DeleteLogGroup",
+        "logs:PutRetentionPolicy",
+        "logs:ListTagsForResource",
+        "logs:TagResource",
+        "logs:UntagResource"
+      ],
+      "Resource": [
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-report",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-report:log-stream:"
+      ]
+    }
+  ]
+}
