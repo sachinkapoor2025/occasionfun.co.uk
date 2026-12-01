@@ -51,6 +51,10 @@ const MEASURE_ROLE = "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-anal
 const MEASURE_FUNCTION = "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-measure";
 const MEASURE_LOG = "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-measure";
 const MEASURE_LOGS = [MEASURE_LOG, `${MEASURE_LOG}:log-stream:`];
+const ACTIVITY_ROLE = "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-activity";
+const ACTIVITY_FUNCTION = "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-activity";
+const ACTIVITY_LOG = "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-activity";
+const ACTIVITY_LOGS = [ACTIVITY_LOG, `${ACTIVITY_LOG}:log-stream:`];
 const LEADS = "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-leads";
 const PROD_LEADS = "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-leads";
 const ANALYTICS_LOG =
@@ -292,7 +296,7 @@ describe("demo CloudFormation execution policy", () => {
   });
 
   it("allows the nine analytics table actions only from the managed policy", () => {
-    expect(managed.Statement).toHaveLength(5);
+    expect(managed.Statement).toHaveLength(13);
     expect(managed.Statement[0]?.Effect).toBe("Allow");
     expect(values(managed.Statement[0]?.Action)).toEqual(ANALYTICS_ACTIONS);
     expect(values(managed.Statement[0]?.Resource)).toEqual(ANALYTICS_TABLE_RESOURCES);
@@ -479,23 +483,37 @@ describe("demo CloudFormation execution policy", () => {
     expect(script).not.toContain("execution-policy.json");
   });
 
-  it("excepts only the chatbot resources from the analytics creation denies", () => {
+  it("excepts the chatbot and analytics activity resources from the analytics creation denies", () => {
     const baseline = loadPolicy("infra/iam/backups/2026-11-28-pre-concurrency/OccasionFunDemoAnalyticsReportDeployPolicy.json");
     const report = loadPolicy("infra/iam/occasionfun-cloudformation-demo-analytics-report-deploy-policy.json");
     const chat = loadPolicy("infra/iam/occasionfun-cloudformation-demo-chat-execution-policy.json");
     const marketing = loadPolicy("infra/iam/occasionfun-cloudformation-demo-marketing-campaigns-policy.proposed.json");
-    expect(iamCharacters(report)).toBe(5865);
+    expect(iamCharacters(report)).toBe(4868);
     expect(iamCharacters(report)).toBeLessThanOrEqual(6144);
     expect(iamCharacters(chat)).toBeLessThanOrEqual(6144);
-    expect(report.Statement.map((entry) => entry.Sid)).toEqual(baseline.Statement.map((entry) => entry.Sid));
+    expect(report.Statement.map((entry) => entry.Sid)).toEqual([
+      "DenyRoleCreationExceptExistingDemoAndReport",
+      "DenyFunctionCreationExceptExistingDemoAndReport",
+      "DenyLogGroupCreationExceptExistingDemoAndReport",
+    ]);
+    const relocated = baseline.Statement.filter((entry) => entry.Effect === "Allow");
+    expect(relocated.map((entry) => entry.Sid)).toEqual([
+      "AllowReportRole",
+      "AllowReportPassRole",
+      "AllowReportFunction",
+      "AllowReportLogGroup",
+    ]);
+    for (const previous of relocated) {
+      expect(managed.Statement.find((entry) => entry.Sid === previous.Sid)).toEqual(previous);
+    }
     const chatLogs = ["idle", "dispatch", "email"].flatMap((name) => {
       const group = `arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-chat-${name}`;
       return [group, `${group}:log-stream:`];
     });
     const additions: Record<string, string[]> = {
-      DenyRoleCreationExceptExistingDemoAndReport: CHAT_ROLES,
-      DenyFunctionCreationExceptExistingDemoAndReport: CHAT_FUNCTIONS,
-      DenyLogGroupCreationExceptExistingDemoAndReport: chatLogs,
+      DenyRoleCreationExceptExistingDemoAndReport: [...CHAT_ROLES, ACTIVITY_ROLE],
+      DenyFunctionCreationExceptExistingDemoAndReport: [...CHAT_FUNCTIONS, ACTIVITY_FUNCTION],
+      DenyLogGroupCreationExceptExistingDemoAndReport: [...chatLogs, ...ACTIVITY_LOGS],
     };
     for (const current of report.Statement) {
       const previous = baseline.Statement.find((entry) => entry.Sid === current.Sid);
@@ -511,7 +529,7 @@ describe("demo CloudFormation execution policy", () => {
         expect(current).toEqual(previous);
       }
     }
-    const identity = [...report.Statement, ...marketing.Statement, ...inline.Statement, ...chat.Statement];
+    const identity = [...report.Statement, ...managed.Statement, ...marketing.Statement, ...inline.Statement, ...chat.Statement];
     const reportRole = "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-report";
     const reportFunction = "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-report";
     const reportLog = "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-report";
@@ -551,5 +569,76 @@ describe("demo CloudFormation execution policy", () => {
     expect(apigatewayDeleteDenied(identity, `${api}/integrations/zd8biu4`)).toBe(true);
     expect(apigatewayDeleteDenied(identity, `${api}/routes/futurechat`)).toBe(true);
     expect(apigatewayDeleteAllowed(identity, `${api}/routes/l2p9dfd`)).toBe(false);
+  });
+
+  it("allows the analytics activity resources without opening unrelated or production creation", () => {
+    const report = loadPolicy("infra/iam/occasionfun-cloudformation-demo-analytics-report-deploy-policy.json");
+    const chat = loadPolicy("infra/iam/occasionfun-cloudformation-demo-chat-execution-policy.json");
+    const marketing = loadPolicy("infra/iam/occasionfun-cloudformation-demo-marketing-campaigns-policy.proposed.json");
+    const sids = managed.Statement.map((entry) => entry.Sid);
+    expect(new Set(sids).size).toBe(sids.length);
+    const role = managed.Statement.find((entry) => entry.Sid === "DemoAnalyticsActivityRole");
+    const pass = managed.Statement.find((entry) => entry.Sid === "DemoAnalyticsActivityPassRole");
+    const fn = managed.Statement.find((entry) => entry.Sid === "DemoAnalyticsActivityFunction");
+    const logs = managed.Statement.find((entry) => entry.Sid === "DemoAnalyticsActivityLogs");
+    expect(values(role?.Action)).toEqual(ANALYTICS_ROLE_ACTIONS);
+    expect(role?.Resource).toBe(ACTIVITY_ROLE);
+    expect(pass?.Action).toBe("iam:PassRole");
+    expect(pass?.Resource).toBe(ACTIVITY_ROLE);
+    expect(pass?.Condition).toEqual({ StringEquals: { "iam:PassedToService": "lambda.amazonaws.com" } });
+    expect(values(fn?.Action)).toEqual(LAMBDA_LIFECYCLE);
+    expect(fn?.Resource).toBe(ACTIVITY_FUNCTION);
+    expect(values(logs?.Action)).toEqual([
+      "logs:CreateLogGroup",
+      "logs:DeleteLogGroup",
+      "logs:PutRetentionPolicy",
+      "logs:ListTagsForResource",
+      "logs:TagResource",
+      "logs:UntagResource",
+    ]);
+    expect(logs?.Resource).toEqual(ACTIVITY_LOGS);
+    expect(iamCharacters(managed)).toBe(5008);
+    expect(iamCharacters(managed)).toBeLessThanOrEqual(6144);
+    for (const entry of [role, pass, fn, logs]) {
+      expect(values(entry?.Resource).some((resource) => resource === "*" || resource.endsWith("log-group:*") || resource.endsWith("function:*") || resource.endsWith("role/*"))).toBe(false);
+    }
+    const logDeny = report.Statement.find((entry) => entry.Sid === "DenyLogGroupCreationExceptExistingDemoAndReport");
+    expect(values(logDeny?.NotResource)).toEqual(expect.arrayContaining(ACTIVITY_LOGS));
+    const identity = [...report.Statement, ...managed.Statement, ...marketing.Statement, ...inline.Statement, ...chat.Statement];
+    const lambdaService = { "iam:PassedToService": "lambda.amazonaws.com" };
+    expect(decide(identity, "logs:CreateLogGroup", ACTIVITY_LOG)).toBe("allowed");
+    expect(decide(identity, "logs:DeleteLogGroup", ACTIVITY_LOG)).toBe("allowed");
+    expect(decide(identity, "logs:CreateLogGroup", `${ACTIVITY_LOG}:log-stream:`)).toBe("allowed");
+    expect(decide(identity, "logs:DeleteLogGroup", `${ACTIVITY_LOG}:log-stream:`)).toBe("allowed");
+    expect(decide(identity, "logs:CreateLogGroup", `${ACTIVITY_LOG}:log-stream:2026/12/01/stream`)).toBe("explicitDeny");
+    expect(decide(identity, "logs:DeleteLogGroup", `${ACTIVITY_LOG}:log-stream:2026/12/01/stream`)).toBe("explicitDeny");
+    expect(decide(identity, "logs:PutRetentionPolicy", ACTIVITY_LOG)).toBe("allowed");
+    expect(decide(identity, "iam:CreateRole", ACTIVITY_ROLE)).toBe("allowed");
+    expect(decide(identity, "iam:DeleteRole", ACTIVITY_ROLE)).toBe("allowed");
+    expect(decide(identity, "lambda:CreateFunction", ACTIVITY_FUNCTION)).toBe("allowed");
+    expect(decide(identity, "lambda:DeleteFunction", ACTIVITY_FUNCTION)).toBe("allowed");
+    expect(decide(identity, "iam:PassRole", ACTIVITY_ROLE, lambdaService)).toBe("allowed");
+    expect(decide(identity, "iam:PassRole", ACTIVITY_ROLE, { "iam:PassedToService": "ec2.amazonaws.com" })).toBe("implicitDeny");
+    expect(decide(identity, "iam:PassRole", MEASURE_ROLE, lambdaService)).toBe("allowed");
+    expect(decide(identity, "iam:CreateRole", MEASURE_ROLE)).toBe("allowed");
+    expect(decide(identity, "lambda:CreateFunction", MEASURE_FUNCTION)).toBe("allowed");
+    expect(decide(identity, "logs:CreateLogGroup", MEASURE_LOG)).toBe("allowed");
+    expect(decide(identity, "iam:CreateRole", ADMIN_AUTHORIZER_ROLE)).toBe("allowed");
+    expect(decide(identity, "lambda:CreateFunction", ADMIN_API_FUNCTION)).toBe("allowed");
+    expect(decide(identity, "lambda:CreateFunction", "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-report")).toBe("allowed");
+    for (const chatRole of CHAT_ROLES) expect(decide(identity, "iam:CreateRole", chatRole)).toBe("allowed");
+    for (const chatFunction of CHAT_FUNCTIONS) expect(decide(identity, "lambda:CreateFunction", chatFunction)).toBe("allowed");
+    expect(decide(identity, "iam:CreateRole", "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-unrelated")).toBe("explicitDeny");
+    expect(decide(identity, "lambda:CreateFunction", "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-unrelated")).toBe("explicitDeny");
+    expect(decide(identity, "logs:CreateLogGroup", "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-unrelated")).toBe("explicitDeny");
+    expect(decide(identity, "logs:CreateLogGroup", `${ACTIVITY_LOG}-other`)).toBe("explicitDeny");
+    expect(decide(identity, "iam:PassRole", "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-unrelated", lambdaService)).toBe("implicitDeny");
+    expect(decide(identity, "lambda:CreateFunction", "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-prod-contact")).toBe("explicitDeny");
+    expect(decide(identity, "iam:CreateRole", "arn:aws:iam::796174527529:role/occasionfun-cloudformation-production")).toBe("explicitDeny");
+    expect(decide(identity, "logs:DeleteLogGroup", "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-contact")).toBe("explicitDeny");
+    const production = inline.Statement.find((entry) => values(entry.Resource).includes(PROD_LEADS));
+    expect(production?.Effect).toBe("Deny");
+    expect(production?.Action).toBe("*");
+    expect(values(production?.Resource)).toEqual(PRODUCTION_RESOURCES);
   });
 });
