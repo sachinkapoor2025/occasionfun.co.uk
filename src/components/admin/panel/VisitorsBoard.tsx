@@ -3,15 +3,20 @@
 import { useEffect, useState } from "react";
 import { currentAccessToken } from "@/lib/admin/auth";
 import {
+  fetchAggregateSummary,
   fetchPageViewActivity,
   fetchVisitorActivity,
   type ActivityFilter,
+  type AggregateCountry,
   type AggregateRangeReason,
   type PageViewActivity,
   type VisitorActivity,
 } from "@/lib/admin/api";
 import { addLondonDays, londonDate, reportingWindow, validateReportRange } from "@/lib/analytics/dates";
 import { SOURCE_VALUES, allowedPagePaths } from "@/lib/analytics/event-core";
+import { londonMonthRange, previousEquivalentRange } from "@/lib/analytics/visitor-dashboard";
+import { CookieConsentPanel } from "./CookieConsentPanel";
+import { ActivityDashboard } from "./VisitorCharts";
 
 const RANGE_MESSAGE: Record<AggregateRangeReason, string> = {
   invalid_date: "Enter a real start and end date.",
@@ -33,6 +38,7 @@ const PERIOD_OPTIONS = [
   { id: "7", label: "Last 7 days", days: 7 },
   { id: "15", label: "Last 15 days", days: 15 },
   { id: "30", label: "Last 30 days", days: 30 },
+  { id: "90", label: "Last 90 days", days: 90 },
   { id: "custom", label: "Custom date range", days: null },
 ] as const;
 
@@ -65,6 +71,7 @@ export function VisitorsBoard({
   const [visitorOffset, setVisitorOffset] = useState(0);
   const [rangeError, setRangeError] = useState<AggregateRangeReason | null>(null);
   const [reload, setReload] = useState(0);
+  const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
   const [fetched, setFetched] = useState<{
     key: string;
     status: Exclude<BoardStatus, "loading">;
@@ -72,6 +79,12 @@ export function VisitorsBoard({
     pages: PageViewActivity | null;
     todayVisitors: number | null;
     todayPageViews: number | null;
+    monthVisitors: number | null;
+    previousVisitors: number | null;
+    previousPageViews: number | null;
+    countries: AggregateCountry[] | null;
+    countriesOther: { pageViews: number; visits: number } | null;
+    countryState: "ready" | "unavailable";
   } | null>(null);
   const requestKey = [applied.start, applied.end, path, source, viewOffset, visitorOffset, reload].join("\u0000");
   const status: BoardStatus = fetched?.key === requestKey ? fetched.status : "loading";
@@ -79,6 +92,12 @@ export function VisitorsBoard({
   const pages = fetched?.key === requestKey ? fetched.pages : null;
   const todayVisitors = fetched?.key === requestKey ? fetched.todayVisitors : null;
   const todayPageViews = fetched?.key === requestKey ? fetched.todayPageViews : null;
+  const monthVisitors = fetched?.key === requestKey ? fetched.monthVisitors : null;
+  const previousVisitors = fetched?.key === requestKey ? fetched.previousVisitors : null;
+  const previousPageViews = fetched?.key === requestKey ? fetched.previousPageViews : null;
+  const countries = fetched?.key === requestKey ? fetched.countries : null;
+  const countriesOther = fetched?.key === requestKey ? fetched.countriesOther : null;
+  const countryState = fetched?.key === requestKey ? fetched.countryState : "unavailable";
   const today = londonDate(clock);
   const choiceLabel = PERIOD_OPTIONS.find((option) => option.id === choice)?.label ?? "Last 7 days";
 
@@ -106,18 +125,31 @@ export function VisitorsBoard({
         ...(path ? { path } : {}),
         ...(source ? { source } : {}),
       };
-      const [visitorResult, pageResult, todayVisitorResult, todayPageResult] = await Promise.all([
-        fetchVisitorActivity(access.token, {
-          ...shared,
-          ...(visitorOffset > 0 ? { offset: visitorOffset } : {}),
-        }),
-        fetchPageViewActivity(access.token, {
-          ...shared,
-          ...(viewOffset > 0 ? { offset: viewOffset } : {}),
-        }),
-        fetchVisitorActivity(access.token, todayFilter),
-        fetchPageViewActivity(access.token, todayFilter),
-      ]);
+      const month = londonMonthRange(clock);
+      const previous = previousEquivalentRange(applied.start, applied.end, clock);
+      const monthFilter: ActivityFilter | null = month
+        ? { start: month.start, end: month.end, limit: 1, ...(path ? { path } : {}), ...(source ? { source } : {}) }
+        : null;
+      const previousFilter: ActivityFilter | null = previous
+        ? { start: previous.start, end: previous.end, limit: 1, ...(path ? { path } : {}), ...(source ? { source } : {}) }
+        : null;
+      const [visitorResult, pageResult, todayVisitorResult, todayPageResult, monthResult, previousVisitorResult, previousPageResult, countryResult] =
+        await Promise.all([
+          fetchVisitorActivity(access.token, {
+            ...shared,
+            ...(visitorOffset > 0 ? { offset: visitorOffset } : {}),
+          }),
+          fetchPageViewActivity(access.token, {
+            ...shared,
+            ...(viewOffset > 0 ? { offset: viewOffset } : {}),
+          }),
+          fetchVisitorActivity(access.token, todayFilter),
+          fetchPageViewActivity(access.token, todayFilter),
+          monthFilter ? fetchVisitorActivity(access.token, monthFilter) : Promise.resolve(null),
+          previousFilter ? fetchVisitorActivity(access.token, previousFilter) : Promise.resolve(null),
+          previousFilter ? fetchPageViewActivity(access.token, previousFilter) : Promise.resolve(null),
+          fetchAggregateSummary(access.token, { start: applied.start, end: applied.end }),
+        ]);
       if (cancelled) return;
       const outcome = combine(visitorResult.status, pageResult.status);
       if (outcome === "unauthorized") {
@@ -131,6 +163,12 @@ export function VisitorsBoard({
         pages: pageResult.status === "ok" ? pageResult.activity : null,
         todayVisitors: todayVisitorResult.status === "ok" ? todayVisitorResult.activity.summary.recordedVisitors : null,
         todayPageViews: todayPageResult.status === "ok" ? todayPageResult.activity.summary.pageViews : null,
+        monthVisitors: monthResult?.status === "ok" ? monthResult.activity.summary.recordedVisitors : null,
+        previousVisitors: previousVisitorResult?.status === "ok" ? previousVisitorResult.activity.summary.recordedVisitors : null,
+        previousPageViews: previousPageResult?.status === "ok" ? previousPageResult.activity.summary.pageViews : null,
+        countries: countryResult.status === "ok" ? countryResult.report.countries : null,
+        countriesOther: countryResult.status === "ok" ? countryResult.report.countriesOther : null,
+        countryState: countryResult.status === "ok" ? "ready" : "unavailable",
       });
     })();
     return () => {
@@ -276,6 +314,11 @@ export function VisitorsBoard({
           </select>
         </label>
       </div>
+      <CookieConsentPanel
+        analyticsVisitors={
+          status === "loading" ? "loading" : status === "ready" && visitors ? visitors.summary.recordedVisitors : "unavailable"
+        }
+      />
       <p className="text-sm leading-6 text-slate-600">
         {choiceLabel}, {applied.start} to {applied.end}, Europe/London.
       </p>
@@ -322,6 +365,14 @@ export function VisitorsBoard({
           today={today}
           todayVisitors={todayVisitors}
           todayPageViews={todayPageViews}
+          monthVisitors={monthVisitors}
+          previousVisitors={previousVisitors}
+          previousPageViews={previousPageViews}
+          countries={countries}
+          countriesOther={countriesOther}
+          countryState={countryState}
+          selectedCountry={selectedCountry}
+          onSelectCountry={setSelectedCountry}
           onNextViews={() => {
             if (pages.nextOffset !== null) setViewOffset(pages.nextOffset);
           }}
@@ -340,6 +391,14 @@ function ActivityView({
   today,
   todayVisitors,
   todayPageViews,
+  monthVisitors,
+  previousVisitors,
+  previousPageViews,
+  countries,
+  countriesOther,
+  countryState,
+  selectedCountry,
+  onSelectCountry,
   onNextViews,
   onNextVisitors,
 }: {
@@ -348,41 +407,34 @@ function ActivityView({
   today: string;
   todayVisitors: number | null;
   todayPageViews: number | null;
+  monthVisitors: number | null;
+  previousVisitors: number | null;
+  previousPageViews: number | null;
+  countries: AggregateCountry[] | null;
+  countriesOther: { pageViews: number; visits: number } | null;
+  countryState: "ready" | "unavailable";
+  selectedCountry: string | null;
+  onSelectCountry: (code: string | null) => void;
   onNextViews: () => void;
   onNextVisitors: () => void;
 }) {
-  const top = pages.summary.mostViewedPage;
   return (
     <div className="space-y-6">
-      {visitors.summary.truncated || pages.summary.truncated ? (
-        <p className="text-sm leading-6 text-slate-600">
-          This range has more records than the report can summarise. Narrow the dates before treating the totals as complete.
-        </p>
-      ) : null}
-      {todayVisitors !== null && todayPageViews !== null ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Metric label="Today's visitors" value={String(todayVisitors)} detail={`Distinct visitors on ${today}, Europe/London.`} />
-          <Metric label="Today's page views" value={String(todayPageViews)} detail="Consent-based page views for that London date." />
-        </div>
-      ) : (
-        <p className="text-sm leading-6 text-slate-600">Today&apos;s totals could not be loaded.</p>
-      )}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {visitors.summary.recordedVisitors !== null ? (
-          <Metric label="Recorded visitors" value={String(visitors.summary.recordedVisitors)} detail="Distinct visitors in this period." />
-        ) : null}
-        {pages.summary.pageViews !== null ? (
-          <Metric label="Page views" value={String(pages.summary.pageViews)} detail="Consent-based page views." />
-        ) : null}
-        {visitors.summary.returningVisitors !== null ? (
-          <Metric
-            label="Returning visitors"
-            value={String(visitors.summary.returningVisitors)}
-            detail="Visitors whose first consented day is before this period."
-          />
-        ) : null}
-        {top ? <Metric label="Most viewed page" value={String(top.count)} detail={top.path} /> : null}
-      </div>
+      <ActivityDashboard
+        visitors={visitors}
+        pages={pages}
+        today={today}
+        todayVisitors={todayVisitors}
+        todayPageViews={todayPageViews}
+        monthVisitors={monthVisitors}
+        previousVisitors={previousVisitors}
+        previousPageViews={previousPageViews}
+        countries={countries}
+        countriesOther={countriesOther}
+        countryState={countryState}
+        selectedCountry={selectedCountry}
+        onSelectCountry={onSelectCountry}
+      />
       {pages.items.length > 0 ? (
         <ActivityTable
           title="Page views"

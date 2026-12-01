@@ -145,6 +145,18 @@ describe("activity query shape", () => {
     expect(JSON.stringify(visitors)).not.toContain("Scan");
     expect(profiles.RequestItems?.visitors?.Keys).toEqual([{ visitorId: VISITOR, itemKey: "PROFILE" }]);
   });
+
+  it("defines every visitor-day projection placeholder, including source", () => {
+    const visitors = visitorDayQueryInput("visitors", "2026-11-24");
+    expect(visitors.IndexName).toBe(VISITOR_DAY_INDEX);
+    expect(visitors.KeyConditionExpression).toBe("#day = :day");
+    expect(visitors.ExpressionAttributeValues).toEqual({ ":day": "2026-11-24" });
+    expect(visitors.ExpressionAttributeNames).toEqual({ "#day": "day", "#source": "source" });
+    const names = visitors.ExpressionAttributeNames ?? {};
+    for (const placeholder of visitors.ProjectionExpression?.match(/#[A-Za-z0-9_]+/g) ?? []) {
+      expect(names).toHaveProperty(placeholder);
+    }
+  });
 });
 
 describe("admin activity routes", () => {
@@ -195,6 +207,11 @@ describe("admin activity routes", () => {
       pageViews: 1,
       mostViewedPage: { path: "/contact", count: 1 },
       truncated: false,
+      daily: [{ date: "2026-11-24", pageViews: 1 }],
+      sources: { direct: 0, internal: 0, search: 1, social: 0, referral: 0, campaign: 0 },
+      devices: { desktop: 1, mobile: 0, tablet: 0, other: 0 },
+      pages: [{ path: "/contact", pageViews: 1, visitors: 1 }],
+      otherPageViews: 0,
     });
     expect(pages.body.items).toEqual([
       {
@@ -211,6 +228,7 @@ describe("admin activity routes", () => {
       returningVisitors: 1,
       visitorDays: 1,
       truncated: false,
+      daily: [{ date: "2026-11-24", visitors: 1 }],
     });
     expect(visitors.body.items).toEqual([
       {
@@ -228,6 +246,8 @@ describe("admin activity routes", () => {
     expect(encoded).not.toContain(IP);
     expect(encoded).not.toContain("secret-campaign");
     expect(encoded).not.toContain("visitorId");
+    expect(encoded).not.toContain("203.0.113.50");
+    expect(encoded).not.toContain("sourceIp");
     expect(encoded).not.toContain("sessionId");
     expect(encoded).not.toContain("eventId");
     expect(pages.logs[0]).toEqual({ requestId: "req-activity", route: "GET /analytics/page-views", status: 200 });

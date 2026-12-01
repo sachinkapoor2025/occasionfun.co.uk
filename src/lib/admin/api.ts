@@ -664,6 +664,12 @@ export type PageViewRow = {
   browserCategory: (typeof BROWSER_VALUES)[number];
 };
 
+export type VisitorDailyCount = { date: string; visitors: number };
+
+export type PageViewDailyCount = { date: string; pageViews: number };
+
+export type PageViewStat = { path: string; pageViews: number; visitors: number };
+
 export type VisitorActivity = {
   period: { start: string; end: string; timeZone: typeof REPORTING_TIME_ZONE };
   summary: {
@@ -671,6 +677,7 @@ export type VisitorActivity = {
     returningVisitors: number | null;
     visitorDays: number | null;
     truncated: boolean;
+    daily?: VisitorDailyCount[];
   };
   items: VisitorDayRow[];
   nextOffset: number | null;
@@ -682,6 +689,11 @@ export type PageViewActivity = {
     pageViews: number | null;
     mostViewedPage: { path: string; count: number } | null;
     truncated: boolean;
+    daily?: PageViewDailyCount[];
+    sources?: Record<(typeof SOURCE_VALUES)[number], number>;
+    devices?: Record<(typeof DEVICE_VALUES)[number], number>;
+    pages?: PageViewStat[];
+    otherPageViews?: number;
   };
   items: PageViewRow[];
   nextOffset: number | null;
@@ -778,6 +790,8 @@ function readVisitorActivity(body: unknown): VisitorActivity | null {
   const visitorDays = nullableCount(counts.visitorDays);
   if (recordedVisitors === undefined || returningVisitors === undefined || visitorDays === undefined) return null;
   if (typeof counts.truncated !== "boolean") return null;
+  const daily = readVisitorDaily(counts.daily);
+  if (daily === undefined) return null;
   const items: VisitorDayRow[] = [];
   for (const item of record.items) {
     const row = readVisitorRow(item);
@@ -788,7 +802,13 @@ function readVisitorActivity(body: unknown): VisitorActivity | null {
   if (nextOffset === undefined) return null;
   return {
     period,
-    summary: { recordedVisitors, returningVisitors, visitorDays, truncated: counts.truncated },
+    summary: {
+      recordedVisitors,
+      returningVisitors,
+      visitorDays,
+      truncated: counts.truncated,
+      ...(daily ? { daily } : {}),
+    },
     items,
     nextOffset,
   };
@@ -805,6 +825,15 @@ function readPageViewActivity(body: unknown): PageViewActivity | null {
   if (pageViews === undefined || typeof counts.truncated !== "boolean") return null;
   const mostViewedPage = readTopPage(counts.mostViewedPage);
   if (mostViewedPage === undefined) return null;
+  const daily = readPageDaily(counts.daily);
+  const sources = counts.sources === undefined ? null : countRecord(counts.sources, SOURCE_VALUES);
+  const devices = counts.devices === undefined ? null : countRecord(counts.devices, DEVICE_VALUES);
+  const pages = readPageStats(counts.pages);
+  const otherPageViews = counts.otherPageViews === undefined ? null : countValue(counts.otherPageViews);
+  if (daily === undefined || pages === undefined) return null;
+  if (counts.sources !== undefined && !sources) return null;
+  if (counts.devices !== undefined && !devices) return null;
+  if (counts.otherPageViews !== undefined && otherPageViews === null) return null;
   const items: PageViewRow[] = [];
   for (const item of record.items) {
     const row = readPageViewRow(item);
@@ -813,7 +842,68 @@ function readPageViewActivity(body: unknown): PageViewActivity | null {
   }
   const nextOffset = readOffset(record.nextOffset);
   if (nextOffset === undefined) return null;
-  return { period, summary: { pageViews, mostViewedPage, truncated: counts.truncated }, items, nextOffset };
+  return {
+    period,
+    summary: {
+      pageViews,
+      mostViewedPage,
+      truncated: counts.truncated,
+      ...(daily ? { daily } : {}),
+      ...(sources ? { sources } : {}),
+      ...(devices ? { devices } : {}),
+      ...(pages ? { pages } : {}),
+      ...(otherPageViews !== null ? { otherPageViews } : {}),
+    },
+    items,
+    nextOffset,
+  };
+}
+
+function readVisitorDaily(value: unknown): VisitorDailyCount[] | null | undefined {
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || value.length > 90) return undefined;
+  const daily: VisitorDailyCount[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || exposesHiddenField(item)) return undefined;
+    const record = item as Record<string, unknown>;
+    const visitors = countValue(record.visitors);
+    if (typeof record.date !== "string" || !LONDON_DATE.test(record.date) || visitors === null) return undefined;
+    if (Object.keys(record).some((key) => key !== "date" && key !== "visitors")) return undefined;
+    daily.push({ date: record.date, visitors });
+  }
+  return daily;
+}
+
+function readPageDaily(value: unknown): PageViewDailyCount[] | null | undefined {
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || value.length > 90) return undefined;
+  const daily: PageViewDailyCount[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || exposesHiddenField(item)) return undefined;
+    const record = item as Record<string, unknown>;
+    const pageViews = countValue(record.pageViews);
+    if (typeof record.date !== "string" || !LONDON_DATE.test(record.date) || pageViews === null) return undefined;
+    if (Object.keys(record).some((key) => key !== "date" && key !== "pageViews")) return undefined;
+    daily.push({ date: record.date, pageViews });
+  }
+  return daily;
+}
+
+function readPageStats(value: unknown): PageViewStat[] | null | undefined {
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || value.length > 50) return undefined;
+  const pages: PageViewStat[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || exposesHiddenField(item)) return undefined;
+    const record = item as Record<string, unknown>;
+    const pageViews = countValue(record.pageViews);
+    const visitors = countValue(record.visitors);
+    if (typeof record.path !== "string" || record.path.length === 0 || record.path.length > 120) return undefined;
+    if (pageViews === null || visitors === null) return undefined;
+    if (Object.keys(record).some((key) => key !== "path" && key !== "pageViews" && key !== "visitors")) return undefined;
+    pages.push({ path: record.path, pageViews, visitors });
+  }
+  return pages;
 }
 
 function readPeriod(value: unknown): VisitorActivity["period"] | null {

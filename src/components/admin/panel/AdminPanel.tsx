@@ -3,8 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
-import { fetchEnquirySummary, type EnquirySummary } from "@/lib/admin/api";
+import {
+  fetchConversations,
+  fetchEnquirySummary,
+  fetchVisitorActivity,
+  type EnquirySummary,
+} from "@/lib/admin/api";
 import { currentAccessToken } from "@/lib/admin/auth";
+import { reportingWindow } from "@/lib/analytics/dates";
 import { AggregateBoard } from "./AggregateBoard";
 import { VisitorsBoard } from "./VisitorsBoard";
 import { ConversationsBoard } from "./ConversationsBoard";
@@ -170,6 +176,8 @@ function NotConnected({ children }: { children: string }) {
   );
 }
 
+type CountState = "idle" | "loading" | "unavailable" | number;
+
 function Overview({
   health,
   onUnauthorised,
@@ -180,6 +188,9 @@ function Overview({
   const [summary, setSummary] = useState<EnquirySummary | "loading" | "idle">(
     health === "ok" ? "loading" : "idle",
   );
+  const [visitors, setVisitors] = useState<CountState>(health === "ok" ? "loading" : "idle");
+  const [conversations, setConversations] = useState<CountState>(health === "ok" ? "loading" : "idle");
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     if (health !== "ok") return;
@@ -191,24 +202,44 @@ function Overview({
         onUnauthorised?.();
         return;
       }
-      const result = await fetchEnquirySummary(access.token);
+      const window = reportingWindow(new Date());
+      const [enquiry, visitorResult, conversationCount] = await Promise.all([
+        fetchEnquirySummary(access.token),
+        fetchVisitorActivity(access.token, { start: window.start, end: window.end, limit: 1 }),
+        countSavedConversations(access.token),
+      ]);
       if (cancelled) return;
-      if (result.status === "unauthorized") {
+      if (
+        enquiry.status === "unauthorized" ||
+        visitorResult.status === "unauthorized" ||
+        conversationCount === "unauthorized"
+      ) {
         onUnauthorised?.();
         return;
       }
-      setSummary(result);
+      setSummary(enquiry);
+      setVisitors(
+        visitorResult.status === "ok" && visitorResult.activity.summary.recordedVisitors !== null
+          ? visitorResult.activity.summary.recordedVisitors
+          : "unavailable",
+      );
+      setConversations(typeof conversationCount === "number" ? conversationCount : "unavailable");
     })();
     return () => {
       cancelled = true;
     };
-  }, [health, onUnauthorised]);
+  }, [health, onUnauthorised, reload]);
 
   const total = summary !== "loading" && summary !== "idle" && summary.status === "ok" ? String(summary.total) : null;
   const pending =
     summary !== "loading" && summary !== "idle" && summary.status === "ok"
       ? String(summary.byNotificationStatus.pending)
       : null;
+  const failed =
+    health === "ok" &&
+    ((summary !== "loading" && summary !== "idle" && summary.status !== "ok") ||
+      visitors === "unavailable" ||
+      conversations === "unavailable");
 
   return (
     <div className="space-y-6">
@@ -219,7 +250,9 @@ function Overview({
               ? figureFor(health, summary, total)
               : item.label === "Pending notifications"
                 ? figureFor(health, summary, pending)
-                : "Not connected";
+                : item.label === "Total visitors"
+                  ? countFigure(health, visitors)
+                  : countFigure(health, conversations);
           return (
             <article key={item.label} className="rounded-lg border border-slate-200 bg-surface p-4">
               <h2 className="text-sm font-semibold text-navy-900">{item.label}</h2>
@@ -229,6 +262,11 @@ function Overview({
           );
         })}
       </div>
+      {failed ? (
+        <button type="button" className="text-sm font-semibold text-accent" onClick={() => setReload((value) => value + 1)}>
+          Try again
+        </button>
+      ) : null}
       <section className="space-y-3">
         <h2 className="font-display text-2xl">Recent activity</h2>
         <NotConnected>
@@ -237,6 +275,30 @@ function Overview({
       </section>
     </div>
   );
+}
+
+async function countSavedConversations(accessToken: string): Promise<number | "unauthorized" | "unavailable"> {
+  let total = 0;
+  let cursor: string | null = null;
+  for (let page = 0; page < 25; page += 1) {
+    const result = await fetchConversations(accessToken, {
+      status: "all",
+      ...(cursor ? { cursor } : {}),
+    });
+    if (result.status === "unauthorized") return "unauthorized";
+    if (result.status !== "ok") return "unavailable";
+    total += result.items.length;
+    if (!result.cursor) return total;
+    cursor = result.cursor;
+  }
+  return "unavailable";
+}
+
+function countFigure(health: PanelHealth, state: CountState): string {
+  if (health !== "ok") return "Not connected";
+  if (state === "idle" || state === "loading") return "Loading…";
+  if (state === "unavailable") return "Could not be loaded";
+  return String(state);
 }
 
 function figureFor(

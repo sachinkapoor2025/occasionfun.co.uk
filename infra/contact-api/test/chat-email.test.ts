@@ -264,6 +264,9 @@ describe("chat notification dispatch and delivery", () => {
     expect(mail.text).toContain("Ada Lovelace");
     expect(mail.text).toContain("ada@example.com");
     expect(mail.text).not.toContain(saved?.tokenHash);
+    expect(mail.html).toContain("Chatbot Enquiry Received");
+    expect(mail.html).toContain("Ada Lovelace");
+    expect(mail.html).not.toContain(saved?.tokenHash ?? "token-hash");
     expect(mail.subject).toContain("chatbot enquiry");
   });
 

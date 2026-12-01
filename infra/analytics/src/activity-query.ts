@@ -67,7 +67,7 @@ export function visitorDayQueryInput(tableName: string, day: string): QueryComma
     TableName: tableName,
     IndexName: VISITOR_DAY_INDEX,
     KeyConditionExpression: "#day = :day",
-    ExpressionAttributeNames: { "#day": "day" },
+    ExpressionAttributeNames: { "#day": "day", "#source": "source" },
     ExpressionAttributeValues: { ":day": day },
     ProjectionExpression: "#day, itemKey, firstSeenDay, newVisitor, #source, landingPath, lastEventAt, dayFirstAt, expiresAt, visitorId",
     Limit: ACTIVITY_INDEX_PAGE,

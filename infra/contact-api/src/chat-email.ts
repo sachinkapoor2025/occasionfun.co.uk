@@ -11,7 +11,7 @@ import {
   releaseEmailLockPatch,
   type ChatPatch,
 } from "../../../src/lib/chatbot/lifecycle";
-import { safeReplyTo, transcriptSubject, transcriptText } from "../../../src/lib/chatbot/transcript";
+import { safeReplyTo, transcriptHtml, transcriptSubject, transcriptText } from "../../../src/lib/chatbot/transcript";
 import {
   CHAT_EMAIL_FAILED,
   CHAT_EMAIL_SENDING,
@@ -132,10 +132,14 @@ export function smtpFailureKind(error: unknown): "permanent" | "retryable" {
   return "retryable";
 }
 
-export function chatbotEmail(record: ChatRecord, prefix: string | undefined): { subject: string; text: string; replyTo?: string } {
+export function chatbotEmail(
+  record: ChatRecord,
+  prefix: string | undefined,
+): { subject: string; text: string; html: string; replyTo?: string } {
   return {
     subject: transcriptSubject(prefix),
     text: transcriptText(record),
+    html: transcriptHtml(record),
     ...(safeReplyTo(record.email) ? { replyTo: safeReplyTo(record.email) } : {}),
   };
 }
@@ -261,5 +265,6 @@ async function sendChatMail(record: ChatRecord): Promise<void> {
     ...(message.replyTo ? { replyTo: message.replyTo } : {}),
     subject: message.subject,
     text: message.text,
+    html: message.html,
   });
 }

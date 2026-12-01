@@ -67,6 +67,7 @@ type ListedView = {
   referrerHost: string;
   deviceCategory: DeviceCategory;
   browserCategory: BrowserCategory;
+  visitorId: string;
 };
 
 type ListedVisitor = {
@@ -256,6 +257,7 @@ function listedView(item: Record<string, unknown>, day: string, nowSeconds: numb
     referrerHost: item.referrerHost,
     deviceCategory,
     browserCategory,
+    visitorId: typeof item.visitorId === "string" ? item.visitorId : "",
   };
 }
 
@@ -345,6 +347,7 @@ async function visitorSummary(
     returningVisitors: report.newReturning.status === "complete" ? report.newReturning.returningVisitors : null,
     visitorDays: report.visitorDays,
     truncated: false,
+    daily: report.daily.map((item) => ({ date: item.date, visitors: item.visitorDays })),
   };
 }
 
@@ -359,10 +362,48 @@ function viewSummary(
   const report = summarise(start, end, now, rows, [], emptyProfiles());
   if (report.status !== "ok") return { pageViews: null, mostViewedPage: null, truncated: true };
   const top = report.paths.find((item) => item.count > 0) ?? null;
+  const sources = emptySources();
+  for (const row of rows) sources[row.source] += 1;
+  const pages = pageBreakdown(rows);
   return {
     pageViews: report.pageViews,
     mostViewedPage: top ? { path: top.name, count: top.count } : null,
     truncated: false,
+    daily: report.daily.map((item) => ({ date: item.date, pageViews: item.pageViews })),
+    sources,
+    devices: report.devices,
+    pages: pages.pages,
+    otherPageViews: pages.otherPageViews,
+  };
+}
+
+function emptySources(): Record<TrafficSource, number> {
+  return { direct: 0, internal: 0, search: 0, social: 0, referral: 0, campaign: 0 };
+}
+
+function pageBreakdown(rows: readonly ListedView[]): {
+  pages: Array<{ path: string; pageViews: number; visitors: number }>;
+  otherPageViews: number;
+} {
+  const views = new Map<string, number>();
+  const people = new Map<string, Set<string>>();
+  for (const row of rows) {
+    views.set(row.pagePath, (views.get(row.pagePath) ?? 0) + 1);
+    const ids = people.get(row.pagePath) ?? new Set<string>();
+    if (row.visitorId) ids.add(row.visitorId);
+    people.set(row.pagePath, ids);
+  }
+  const ranked = [...views.entries()].sort((left, right) => {
+    if (right[1] !== left[1]) return right[1] - left[1];
+    return left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0;
+  });
+  return {
+    pages: ranked.slice(0, 8).map(([path, pageViews]) => ({
+      path,
+      pageViews,
+      visitors: people.get(path)?.size ?? 0,
+    })),
+    otherPageViews: ranked.slice(8).reduce((sum, entry) => sum + entry[1], 0),
   };
 }
 

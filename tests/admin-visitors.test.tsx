@@ -9,6 +9,7 @@ import type { PageViewActivity, VisitorActivity } from "../src/lib/admin/api";
 
 const fetchVisitorActivity = vi.hoisted(() => vi.fn());
 const fetchPageViewActivity = vi.hoisted(() => vi.fn());
+const fetchAggregateSummary = vi.hoisted(() => vi.fn(async () => ({ status: "unavailable" as const })));
 const NOW = new Date("2026-11-24T12:00:00.000Z");
 
 vi.mock("../src/lib/admin/auth", () => ({
@@ -18,6 +19,7 @@ vi.mock("../src/lib/admin/auth", () => ({
 vi.mock("../src/lib/admin/api", () => ({
   fetchVisitorActivity,
   fetchPageViewActivity,
+  fetchAggregateSummary,
 }));
 
 function visitors(overrides: Partial<VisitorActivity["summary"]> = {}): VisitorActivity {
@@ -61,7 +63,7 @@ describe("visitors and activity board", () => {
     fetchPageViewActivity.mockResolvedValue({ status: "ok", activity: pages() });
     renderBoard();
     expect(await screen.findByText(/No consent-authorised analytics records are currently available/)).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Recorded visitors" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Total unique visitors" })).toBeNull();
     expect(fetchVisitorActivity).toHaveBeenCalledWith("access-token", {
       start: "2026-11-18",
       end: "2026-11-24",
@@ -119,16 +121,16 @@ describe("visitors and activity board", () => {
       },
     });
     renderBoard();
-    expect(await screen.findByRole("heading", { name: "Recorded visitors" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Total unique visitors" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Returning visitors" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Most viewed page" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Most visited pages" })).toBeVisible();
     expect(screen.getAllByText("/contact").length).toBeGreaterThan(0);
     expect(screen.getByText("www.google.com")).toBeVisible();
     expect(screen.getByRole("button", { name: "Next page views" })).toBeVisible();
     expect(document.body.textContent).not.toContain("visitorId");
     fireEvent.click(screen.getByRole("radio", { name: "Last 15 days" }));
-    expect(await screen.findByRole("heading", { name: "Today's visitors" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Today's page views" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Visitors today" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Total page views" })).toBeVisible();
     await waitFor(() => {
       expect(fetchPageViewActivity).toHaveBeenCalledWith("access-token", {
         start: "2026-11-10",

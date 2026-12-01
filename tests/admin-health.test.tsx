@@ -30,6 +30,20 @@ const fetchEnquirySummary = vi.hoisted(() =>
     byNotificationStatus: { pending: 0, sending: 0, sent: 0, failed: 0 },
   })),
 );
+const fetchVisitorActivity = vi.hoisted(() =>
+  vi.fn(async () => ({
+    status: "ok" as const,
+    activity: {
+      period: { start: "2026-09-03", end: "2026-12-01", timeZone: "Europe/London" as const },
+      summary: { recordedVisitors: 0, returningVisitors: 0, visitorDays: 0, truncated: false },
+      items: [],
+      nextOffset: null,
+    },
+  })),
+);
+const fetchConversations = vi.hoisted(() =>
+  vi.fn(async () => ({ status: "ok" as const, items: [] as [], cursor: null })),
+);
 const fetchEnquiries = vi.hoisted(() =>
   vi.fn(async () => ({ status: "ok" as const, items: [] as [], cursor: null })),
 );
@@ -52,6 +66,8 @@ vi.mock("../src/lib/admin/api", () => ({
   notificationStatuses: ["pending", "sending", "sent", "failed"],
   fetchAdminHealth,
   fetchEnquirySummary,
+  fetchVisitorActivity,
+  fetchConversations,
   fetchEnquiries,
   fetchEnquiry,
   updateEnquiryReview,
@@ -76,7 +92,10 @@ describe("admin health gate", () => {
     expect(screen.getByRole("heading", { name: "Overview" })).toBeVisible();
     expect(screen.getByText("Admin Panel")).toBeVisible();
     expect(screen.queryByText("The administration service is available.")).toBeNull();
-    expect(screen.getAllByText("Not connected").length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(screen.getAllByText("0")).toHaveLength(4);
+    });
+    expect(screen.queryByText("Not connected")).toBeNull();
     expect(fetchAdminHealth).toHaveBeenCalledWith("access-token");
     expect(replace).not.toHaveBeenCalled();
   });
