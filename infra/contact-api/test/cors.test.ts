@@ -36,13 +36,17 @@ describe("contact API CORS", () => {
     expect(corsBlock()).not.toContain("*");
   });
 
-  it("lets API Gateway answer preflight for POST, OPTIONS, and content-type", () => {
+  it("lets API Gateway answer preflight for POST, GET, OPTIONS, content-type, and authorization", () => {
     const cors = corsBlock();
     expect(cors).toContain("AllowOrigins: !Ref AllowedOrigins");
     expect(cors).toContain("- content-type");
+    expect(cors).toContain("- authorization");
     expect(cors).toContain("- POST");
+    expect(cors).toContain("- GET");
     expect(cors).toContain("- OPTIONS");
+    expect(cors).not.toContain("*");
     expect(template).toContain("Method: POST");
+    expect(template).toContain("Path: /contact");
   });
 
   it("does not add a second CORS header in the Lambda response", () => {

@@ -26,6 +26,7 @@ export const DEMO = {
   retryLogGroup: "/aws/lambda/occasionfun-co-uk-contact-retry",
   apiId: "0e6zpkvbkj",
   endpoint: "https://0e6zpkvbkj.execute-api.eu-west-2.amazonaws.com/contact",
+  analyticsCollectUrl: "https://aemswyltyc.execute-api.eu-west-2.amazonaws.com/analytics/collect",
   siteUrl: "https://demo.d2oib89bmco9su.amplifyapp.com",
   amplifyAppId: "d2oib89bmco9su",
   amplifyBranch: "demo",

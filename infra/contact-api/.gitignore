@@ -1,4 +1,8 @@
 node_modules/
 dist/
+chat-idle-dist/
+chat-dispatch-dist/
+chat-email-dist/
 template.production.yaml
 template.demo.yaml
+template.demo-marketing.yaml

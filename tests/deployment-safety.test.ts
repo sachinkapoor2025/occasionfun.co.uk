@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   ADMIN_UPDATE_ADDITIONS,
+  MARKETING_UPDATE_ADDITIONS,
   ANALYTICS_UPDATE_ADDITIONS,
+  CHAT_UPDATE_ADDITIONS,
   findUnsafeChanges,
   inspectChangeSet,
   inspectChangeSetFile,
@@ -363,8 +365,22 @@ describe("change set safety", () => {
       },
     }));
     expect(findUnsafeChanges(additions, { mode: "update" })).toEqual([]);
+    const marketing = MARKETING_UPDATE_ADDITIONS.map((logicalId) => ({
+      ResourceChange: {
+        Action: "Add",
+        LogicalResourceId: logicalId,
+        Replacement: "False",
+      },
+    }));
+    expect(findUnsafeChanges(marketing, { mode: "update", environment: "demo" })).toEqual([]);
+    expect(findUnsafeChanges(marketing, { mode: "update", environment: "prod" })).toHaveLength(
+      MARKETING_UPDATE_ADDITIONS.length,
+    );
+    expect(findUnsafeChanges(marketing, { mode: "update" })).toHaveLength(MARKETING_UPDATE_ADDITIONS.length);
     expect(ANALYTICS_UPDATE_ADDITIONS).toContain("VisitorsTable");
     expect(ANALYTICS_UPDATE_ADDITIONS).toContain("PageViewsTable");
+    expect(ANALYTICS_UPDATE_ADDITIONS).toContain("TrafficStatsTable");
+    expect(ANALYTICS_UPDATE_ADDITIONS).toContain("AnalyticsMeasureFunction");
     expect(ANALYTICS_UPDATE_ADDITIONS).not.toContain("LeadsTable");
     expect(new Set(ANALYTICS_UPDATE_ADDITIONS).size).toBe(ANALYTICS_UPDATE_ADDITIONS.length);
     for (const id of ANALYTICS_UPDATE_ADDITIONS) {
@@ -467,6 +483,61 @@ describe("change set safety", () => {
       environment: "prod",
       analyticsDeployment: "enabled",
     })).not.toEqual([]);
+  });
+
+  it("allows exact demo chatbot additions and still rejects replacement", () => {
+    expect(new Set(CHAT_UPDATE_ADDITIONS).size).toBe(CHAT_UPDATE_ADDITIONS.length);
+    for (const id of CHAT_UPDATE_ADDITIONS) {
+      expect(id).not.toMatch(/[*?]/);
+      expect(PROTECTED_LOGICAL_IDS).not.toContain(id);
+      expect(ADMIN_UPDATE_ADDITIONS).not.toContain(id);
+      expect(ANALYTICS_UPDATE_ADDITIONS).not.toContain(id);
+      expect(MARKETING_UPDATE_ADDITIONS).not.toContain(id);
+    }
+    const additions = CHAT_UPDATE_ADDITIONS.map((logicalId) => ({
+      ResourceChange: {
+        Action: "Add",
+        LogicalResourceId: logicalId,
+        Replacement: "False",
+      },
+    }));
+    expect(findUnsafeChanges(additions, { mode: "update", environment: "demo" })).toEqual([]);
+    expect(findUnsafeChanges(additions, { mode: "update", environment: "prod" })).toHaveLength(
+      CHAT_UPDATE_ADDITIONS.length,
+    );
+    expect(findUnsafeChanges(additions, { mode: "update" })).toHaveLength(CHAT_UPDATE_ADDITIONS.length);
+    expect(
+      findUnsafeChanges(
+        [
+          {
+            ResourceChange: {
+              Action: "Modify",
+              LogicalResourceId: "ChatEmailQueue",
+              Replacement: "True",
+            },
+          },
+        ],
+        { mode: "update", environment: "demo" },
+      )[0]?.reasons,
+    ).toContain("replacement");
+  });
+
+  it("rejects a change set that modifies the existing analytics collector", () => {
+    const findings = findUnsafeChanges(
+      [
+        {
+          ResourceChange: {
+            Action: "Modify",
+            LogicalResourceId: "AnalyticsIngestFunction",
+            Replacement: "False",
+            ResourceType: "AWS::Lambda::Function",
+          },
+        },
+      ],
+      { mode: "update", environment: "demo", analyticsDeployment: "enabled" },
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.reasons).toContain("existing analytics collector would be modified");
   });
 
   it("fails closed for a missing file, invalid JSON, a missing Changes array, and an empty array", () => {
@@ -775,6 +846,7 @@ describe("GitHub Actions workflows", () => {
     expect(resolvePublicEnv("demo", {})).toEqual({
       NEXT_PUBLIC_CONTACT_ENDPOINT: DEMO.endpoint,
       NEXT_PUBLIC_SITE_URL: DEMO.siteUrl,
+      NEXT_PUBLIC_ANALYTICS_COLLECT_URL: DEMO.analyticsCollectUrl,
       ...demoAdmin,
     });
     expect(
@@ -782,6 +854,7 @@ describe("GitHub Actions workflows", () => {
     ).toEqual({
       NEXT_PUBLIC_CONTACT_ENDPOINT: DEMO.endpoint,
       NEXT_PUBLIC_SITE_URL: DEMO.siteUrl,
+      NEXT_PUBLIC_ANALYTICS_COLLECT_URL: DEMO.analyticsCollectUrl,
       ...demoAdmin,
     });
     expect(resolvePublicEnv("main", {})).toEqual({
@@ -820,7 +893,14 @@ describe("GitHub Actions workflows", () => {
     const demoRendered = renderPublicEnv("demo", {});
     expect(demoRendered).toContain(`NEXT_PUBLIC_ADMIN_API_BASE=${DEMO.adminApiBase}`);
     expect(demoRendered).toContain(`NEXT_PUBLIC_COGNITO_POOL_ID=${DEMO.cognitoPoolId}`);
+    expect(demoRendered).toContain(
+      `NEXT_PUBLIC_ANALYTICS_COLLECT_URL=${DEMO.analyticsCollectUrl}`,
+    );
+    expect(demoRendered).not.toContain("NEXT_PUBLIC_ANALYTICS_MEASURE_URL");
     expect(demoRendered).not.toContain(PRODUCTION.apiId);
+    expect(() =>
+      resolvePublicEnv("demo", { NEXT_PUBLIC_ANALYTICS_MEASURE_URL: "https://example.test/analytics/measure" }),
+    ).toThrow(/MEASURE_URL must remain unset/);
     const rendered = renderPublicEnv("main", {
       AWS_SECRET_ACCESS_KEY: "secret-value",
       SMTP_SECRET_ARN: "arn:aws:secretsmanager:eu-west-2:796174527529:secret:smtp",
@@ -831,6 +911,20 @@ describe("GitHub Actions workflows", () => {
     expect(rendered).not.toContain("secret-value");
     expect(rendered).not.toContain("secretsmanager");
     expect(rendered).not.toContain(DEMO.apiId);
+    expect(rendered).not.toContain("aemswyltyc");
+    expect(
+      renderPublicEnv("main", {
+        NEXT_PUBLIC_ANALYTICS_COLLECT_URL: DEMO.analyticsCollectUrl,
+      }),
+    ).not.toContain("aemswyltyc");
+    expect(
+      resolvePublicEnv("main", {
+        NEXT_PUBLIC_ANALYTICS_COLLECT_URL: DEMO.analyticsCollectUrl,
+      }),
+    ).toEqual({
+      NEXT_PUBLIC_CONTACT_ENDPOINT: PRODUCTION.endpoint,
+      NEXT_PUBLIC_SITE_URL: PRODUCTION.siteUrl,
+    });
   });
 });
 

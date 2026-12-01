@@ -144,10 +144,29 @@ function removeMarkedRegion(template, beginLabel, endLabel) {
   return template.slice(0, start) + template.slice(stop + end.length);
 }
 
-/** Production rendering drops every demo admin resource, output, condition, and phase parameter. */
+/**
+ * Production rendering drops every demo admin resource, output, condition, and phase parameter.
+ * It also drops the demo chat routes, the demo chatbot flag, and the demo chat region:
+ * idle completion, the notification queue, and the SMTP worker.
+ */
 function stripDemoAdmin(template) {
   let rendered = removeMarkedRegion(
     template,
+    "BEGIN DEMO CHAT ROUTES",
+    "END DEMO CHAT ROUTES",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO CHAT ENVIRONMENT",
+    "END DEMO CHAT ENVIRONMENT",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO CHAT RESOURCES",
+    "END DEMO CHAT RESOURCES",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
     "BEGIN DEMO ADMIN PARAMETERS",
     "END DEMO ADMIN PARAMETERS",
   );

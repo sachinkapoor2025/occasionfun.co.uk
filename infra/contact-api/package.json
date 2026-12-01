@@ -5,13 +5,14 @@
   "type": "module",
   "description": "OccasionFun.co.uk contact API. API Gateway, Lambda, DynamoDB and cPanel SMTP. No SES.",
   "scripts": {
-    "build": "esbuild src/handler.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/handler.js --external:@aws-sdk/* --alias:@=../../src",
+    "build": "esbuild src/handler.ts --bundle --platform=node --target=node24 --format=cjs --outfile=dist/handler.js --external:@aws-sdk/* --alias:@=../../src && esbuild src/chat-idle.ts --bundle --platform=node --target=node24 --format=cjs --outfile=chat-idle-dist/handler.js --external:@aws-sdk/* --alias:@=../../src && esbuild src/chat-dispatch.ts --bundle --platform=node --target=node24 --format=cjs --outfile=chat-dispatch-dist/handler.js --external:@aws-sdk/* --alias:@=../../src && esbuild src/chat-email.ts --bundle --platform=node --target=node24 --format=cjs --outfile=chat-email-dist/handler.js --external:@aws-sdk/* --alias:@=../../src",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.906.0",
     "@aws-sdk/client-secrets-manager": "^3.906.0",
+    "@aws-sdk/client-sqs": "3.1165.0",
     "@aws-sdk/lib-dynamodb": "^3.906.0",
     "nodemailer": "^10.5.0",
     "zod": "^4.6.7"

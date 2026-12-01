@@ -14,6 +14,9 @@ const ADMIN_ENV_KEYS = [
   "NEXT_PUBLIC_ADMIN_API_BASE",
 ];
 
+const ANALYTICS_COLLECT_URL_KEY = "NEXT_PUBLIC_ANALYTICS_COLLECT_URL";
+const ANALYTICS_MEASURE_URL_KEY = "NEXT_PUBLIC_ANALYTICS_MEASURE_URL";
+
 function mentionsApi(value, target) {
   return value === target.endpoint || value.includes(target.apiId);
 }
@@ -52,6 +55,9 @@ function refuseApi(branch, label) {
  * other branch, or a production URL on demo, is refused.
  */
 export function resolvePublicEnv(branch, current = {}) {
+  if (typeof current[ANALYTICS_MEASURE_URL_KEY] === "string" && current[ANALYTICS_MEASURE_URL_KEY]) {
+    throw new Error("NEXT_PUBLIC_ANALYTICS_MEASURE_URL must remain unset.");
+  }
   const name = typeof branch === "string" ? branch : "";
   const endpoint = current.NEXT_PUBLIC_CONTACT_ENDPOINT ?? "";
   const site = current.NEXT_PUBLIC_SITE_URL ?? "";
@@ -64,6 +70,7 @@ export function resolvePublicEnv(branch, current = {}) {
     return {
       NEXT_PUBLIC_CONTACT_ENDPOINT: endpoint || DEMO.endpoint,
       NEXT_PUBLIC_SITE_URL: site || DEMO.siteUrl,
+      [ANALYTICS_COLLECT_URL_KEY]: DEMO.analyticsCollectUrl,
       ...demoAdminEnv(current),
     };
   }
@@ -101,7 +108,13 @@ export function resolvePublicEnv(branch, current = {}) {
 export function renderPublicEnv(branch, env) {
   const resolved = resolvePublicEnv(branch, env);
   const lines = [];
-  const managed = new Set(["NEXT_PUBLIC_CONTACT_ENDPOINT", "NEXT_PUBLIC_SITE_URL", ...ADMIN_ENV_KEYS]);
+  const managed = new Set([
+    "NEXT_PUBLIC_CONTACT_ENDPOINT",
+    "NEXT_PUBLIC_SITE_URL",
+    ANALYTICS_COLLECT_URL_KEY,
+    ANALYTICS_MEASURE_URL_KEY,
+    ...ADMIN_ENV_KEYS,
+  ]);
   for (const [key, value] of Object.entries(env)) {
     if (!key.startsWith("NEXT_PUBLIC_") || !value) continue;
     if (managed.has(key)) continue;
@@ -112,6 +125,9 @@ export function renderPublicEnv(branch, env) {
   }
   if (resolved.NEXT_PUBLIC_SITE_URL) {
     lines.push(`NEXT_PUBLIC_SITE_URL=${resolved.NEXT_PUBLIC_SITE_URL}`);
+  }
+  if (resolved[ANALYTICS_COLLECT_URL_KEY]) {
+    lines.push(`${ANALYTICS_COLLECT_URL_KEY}=${resolved[ANALYTICS_COLLECT_URL_KEY]}`);
   }
   for (const key of ADMIN_ENV_KEYS) {
     if (resolved[key]) lines.push(`${key}=${resolved[key]}`);

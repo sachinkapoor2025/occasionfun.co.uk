@@ -1,0 +1,16 @@
+[
+  {
+    "ResourceType": "AWS::DynamoDB::Table",
+    "LogicalResourceId": "VisitorsTable",
+    "ResourceIdentifier": {
+      "TableName": "occasionfun-co-uk-demo-visitors"
+    }
+  },
+  {
+    "ResourceType": "AWS::DynamoDB::Table",
+    "LogicalResourceId": "PageViewsTable",
+    "ResourceIdentifier": {
+      "TableName": "occasionfun-co-uk-demo-page-views"
+    }
+  }
+]

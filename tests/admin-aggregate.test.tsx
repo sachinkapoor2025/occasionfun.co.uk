@@ -47,8 +47,10 @@ function dailySeries(count: number): AggregateDaily[] {
   }));
 }
 
-function renderBoard() {
-  return render(<AggregateBoard onUnauthorised={onUnauthorised} now={() => NOW} />);
+function renderBoard(measurementEnabled = false) {
+  return render(
+    <AggregateBoard onUnauthorised={onUnauthorised} now={() => NOW} measurementEnabled={measurementEnabled} />,
+  );
 }
 
 afterEach(() => {
@@ -68,19 +70,20 @@ describe("aggregate analytics board", () => {
     fetchAggregateSummary.mockResolvedValue({ status: "ok", report: emptyReport() });
     renderBoard();
     expect(screen.getByRole("radio", { name: "Last 7 days" })).toBeChecked();
-    expect(await screen.findByText("No analytics data available for this period.")).toBeVisible();
+    expect(await screen.findByText("Aggregate measurement is currently disabled.")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Page views" })).toBeNull();
     expect(fetchAggregateSummary).toHaveBeenCalledTimes(1);
     expect(fetchAggregateSummary).toHaveBeenCalledWith("access-token", {
       start: "2026-11-18",
       end: "2026-11-24",
     });
-    expect(screen.getByText("Selected period: Last 7 days, 2026-11-18 to 2026-11-24, Europe/London. Both dates are inclusive.")).toBeVisible();
+    expect(screen.getByText("Last 7 days, 2026-11-18 to 2026-11-24, Europe/London.")).toBeVisible();
   });
 
   it("requests the last 15 and last 30 London dates when those periods are selected", async () => {
     fetchAggregateSummary.mockResolvedValue({ status: "ok", report: emptyReport() });
     renderBoard();
-    expect(await screen.findByText("No analytics data available for this period.")).toBeVisible();
+    expect(await screen.findByText("Aggregate measurement is currently disabled.")).toBeVisible();
 
     fireEvent.click(screen.getByRole("radio", { name: "Last 15 days" }));
     await waitFor(() =>
@@ -89,7 +92,7 @@ describe("aggregate analytics board", () => {
         end: "2026-11-24",
       }),
     );
-    expect(screen.getByText(/Selected period: Last 15 days, 2026-11-10 to 2026-11-24/)).toBeVisible();
+    expect(screen.getByText(/Last 15 days, 2026-11-10 to 2026-11-24/)).toBeVisible();
 
     fireEvent.click(screen.getByRole("radio", { name: "Last 30 days" }));
     await waitFor(() =>
@@ -98,13 +101,13 @@ describe("aggregate analytics board", () => {
         end: "2026-11-24",
       }),
     );
-    expect(screen.getByText(/Selected period: Last 30 days, 2026-10-26 to 2026-11-24/)).toBeVisible();
+    expect(screen.getByText(/Last 30 days, 2026-10-26 to 2026-11-24/)).toBeVisible();
   });
 
   it("requests a custom inclusive range and rejects an inverted range", async () => {
     fetchAggregateSummary.mockResolvedValue({ status: "ok", report: emptyReport() });
     renderBoard();
-    expect(await screen.findByText("No analytics data available for this period.")).toBeVisible();
+    expect(await screen.findByText("Aggregate measurement is currently disabled.")).toBeVisible();
 
     fireEvent.click(screen.getByRole("radio", { name: "Custom date range" }));
     fireEvent.change(screen.getByLabelText("Start date, London"), { target: { value: "2026-11-01" } });
@@ -134,8 +137,10 @@ describe("aggregate analytics board", () => {
     expect(window).toMatchObject({ start: "2026-08-27", end: "2026-11-24" });
     fetchAggregateSummary.mockResolvedValue({ status: "ok", report: emptyReport() });
     renderBoard();
-    expect(await screen.findByText("No analytics data available for this period.")).toBeVisible();
-    expect(screen.getByText("The longest period is the latest 90 London dates, 2026-08-27 to 2026-11-24.")).toBeVisible();
+    expect(await screen.findByText("Aggregate measurement is currently disabled.")).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: "Custom date range" }));
+    expect(screen.getByLabelText("Start date, London")).toHaveAttribute("min", "2026-08-27");
+    expect(screen.getByLabelText("Start date, London")).toHaveAttribute("max", "2026-11-24");
 
     fireEvent.click(screen.getByRole("radio", { name: "Custom date range" }));
     fireEvent.change(screen.getByLabelText("Start date, London"), { target: { value: "2026-08-27" } });
@@ -172,7 +177,7 @@ describe("aggregate analytics board", () => {
     expect(views).toHaveTextContent("4");
     expect(visits).toHaveTextContent("1");
     expect(screen.getByText("GB")).toBeVisible();
-    expect(screen.getByText("/contact")).toBeVisible();
+    expect(screen.getAllByText("/contact")).toHaveLength(2);
     expect(screen.getByText("Search")).toBeVisible();
     expect(screen.getByText("Mobile")).toBeVisible();
     expect(screen.getByText("Safari")).toBeVisible();
@@ -184,7 +189,7 @@ describe("aggregate analytics board", () => {
 
   it("shows an empty period without zero-filled tables", async () => {
     fetchAggregateSummary.mockResolvedValue({ status: "ok", report: emptyReport() });
-    renderBoard();
+    renderBoard(true);
     expect(await screen.findByText("No analytics data available for this period.")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Page views" }).closest("article")).toHaveTextContent("0");
     expect(screen.queryByRole("heading", { name: "Daily traffic" })).toBeNull();

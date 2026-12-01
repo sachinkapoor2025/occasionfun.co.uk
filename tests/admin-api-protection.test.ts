@@ -159,9 +159,23 @@ describe("admin API default protection", () => {
           permission.name !== ANALYTICS_REPORT_PERMISSION &&
           permission.name !== "MarketingMailInvokePermission" &&
           permission.name !== "MarketingSchedulePermission" &&
-          permission.name !== "MarketingPublicUnsubscribePermission",
+          permission.name !== "MarketingPublicUnsubscribePermission" &&
+          permission.name !== "ChatIdleFunctionInvokePermission" &&
+          permission.name !== "ChatDispatchFunctionInvokePermission",
       ),
     ).toEqual([]);
+    const idleInvoke = permissions.find((permission) => permission.name === "ChatIdleFunctionInvokePermission");
+    expect(idleInvoke?.body).toContain("FunctionName: !Ref ChatIdleFunction");
+    expect(idleInvoke?.body).toContain("Principal: events.amazonaws.com");
+    expect(idleInvoke?.body).toContain("SourceArn: !GetAtt ChatIdleFunctionSchedule.Arn");
+    expect(idleInvoke?.body).not.toContain("Principal: \"*\"");
+    expect(idleInvoke?.body).not.toContain("SourceAccount");
+    const dispatchInvoke = permissions.find((permission) => permission.name === "ChatDispatchFunctionInvokePermission");
+    expect(dispatchInvoke?.body).toContain("FunctionName: !Ref ChatDispatchFunction");
+    expect(dispatchInvoke?.body).toContain("Principal: events.amazonaws.com");
+    expect(dispatchInvoke?.body).toContain("SourceArn: !GetAtt ChatDispatchFunctionSchedule.Arn");
+    expect(dispatchInvoke?.body).not.toContain("Principal: \"*\"");
+    expect(dispatchInvoke?.body).not.toContain("SourceAccount");
     const scheduleInvoke = permissions.find((permission) => permission.name === "MarketingSchedulePermission");
     expect(scheduleInvoke?.body).toContain("Principal: events.amazonaws.com");
     expect(scheduleInvoke?.body).toContain("SourceArn: !GetAtt MarketingScheduleRule.Arn");

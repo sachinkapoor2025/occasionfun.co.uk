@@ -1,0 +1,68 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DemoChatQueues",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:CreateQueue",
+        "sqs:DeleteQueue",
+        "sqs:GetQueueAttributes",
+        "sqs:SetQueueAttributes",
+        "sqs:GetQueueUrl",
+        "sqs:ListQueueTags",
+        "sqs:TagQueue",
+        "sqs:UntagQueue"
+      ],
+      "Resource": [
+        "arn:aws:sqs:eu-west-2:796174527529:occasionfun-co-uk-chat-email",
+        "arn:aws:sqs:eu-west-2:796174527529:occasionfun-co-uk-chat-email-dlq"
+      ]
+    },
+    {
+      "Sid": "DemoChatSchedules",
+      "Effect": "Allow",
+      "Action": [
+        "events:DescribeRule",
+        "events:PutRule",
+        "events:DeleteRule",
+        "events:PutTargets",
+        "events:RemoveTargets",
+        "events:ListTargetsByRule",
+        "events:ListTagsForResource",
+        "events:TagResource",
+        "events:UntagResource"
+      ],
+      "Resource": [
+        "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-chat-idle",
+        "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-chat-dispatch"
+      ]
+    },
+    {
+      "Sid": "DemoChatCreateEventSourceMapping",
+      "Effect": "Allow",
+      "Action": "lambda:CreateEventSourceMapping",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "lambda:FunctionArn": "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-chat-email"
+        }
+      }
+    },
+    {
+      "Sid": "DemoChatEmailEventSource",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:GetEventSourceMapping",
+        "lambda:UpdateEventSourceMapping",
+        "lambda:DeleteEventSourceMapping"
+      ],
+      "Resource": "arn:aws:lambda:eu-west-2:796174527529:event-source-mapping:*",
+      "Condition": {
+        "StringEquals": {
+          "lambda:FunctionArn": "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-chat-email"
+        }
+      }
+    }
+  ]
+}

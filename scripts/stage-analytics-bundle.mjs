@@ -13,11 +13,12 @@ export function stageAnalyticsBundle({
   targetDirectory = path.join(root, "infra/contact-api/analytics-dist"),
   measureDirectory = path.join(root, "infra/contact-api/analytics-measure-dist"),
   reportDirectory = path.join(root, "infra/contact-api/analytics-report-dist"),
+  activityDirectory = path.join(root, "infra/contact-api/analytics-activity-dist"),
   contactDirectory = path.join(root, "infra/contact-api/dist"),
   adminDirectory = path.join(root, "infra/contact-api/admin-dist"),
 } = {}) {
   const target = path.resolve(targetDirectory);
-  const reserved = [measureDirectory, reportDirectory, contactDirectory, adminDirectory].map((directory) =>
+  const reserved = [measureDirectory, reportDirectory, activityDirectory, contactDirectory, adminDirectory].map((directory) =>
     path.resolve(directory),
   );
   for (const other of reserved) {
@@ -46,11 +47,12 @@ export function stageMeasureBundle({
   targetDirectory = path.join(root, "infra/contact-api/analytics-measure-dist"),
   collectDirectory = path.join(root, "infra/contact-api/analytics-dist"),
   reportDirectory = path.join(root, "infra/contact-api/analytics-report-dist"),
+  activityDirectory = path.join(root, "infra/contact-api/analytics-activity-dist"),
   contactDirectory = path.join(root, "infra/contact-api/dist"),
   adminDirectory = path.join(root, "infra/contact-api/admin-dist"),
 } = {}) {
   const target = path.resolve(targetDirectory);
-  const reserved = [collectDirectory, reportDirectory, contactDirectory, adminDirectory].map((directory) =>
+  const reserved = [collectDirectory, reportDirectory, activityDirectory, contactDirectory, adminDirectory].map((directory) =>
     path.resolve(directory),
   );
   for (const other of reserved) {
@@ -79,11 +81,12 @@ export function stageReportBundle({
   targetDirectory = path.join(root, "infra/contact-api/analytics-report-dist"),
   collectDirectory = path.join(root, "infra/contact-api/analytics-dist"),
   measureDirectory = path.join(root, "infra/contact-api/analytics-measure-dist"),
+  activityDirectory = path.join(root, "infra/contact-api/analytics-activity-dist"),
   contactDirectory = path.join(root, "infra/contact-api/dist"),
   adminDirectory = path.join(root, "infra/contact-api/admin-dist"),
 } = {}) {
   const target = path.resolve(targetDirectory);
-  const reserved = [collectDirectory, measureDirectory, contactDirectory, adminDirectory].map((directory) =>
+  const reserved = [collectDirectory, measureDirectory, activityDirectory, contactDirectory, adminDirectory].map((directory) =>
     path.resolve(directory),
   );
   for (const other of reserved) {
@@ -103,8 +106,43 @@ export function stageReportBundle({
   return destination;
 }
 
+/**
+ * Copy the visitor activity bundle beside the contact template.
+ * This directory is separate from the collect, measurement, and report bundles.
+ */
+export function stageActivityBundle({
+  source = path.join(root, "infra/analytics/dist/activity.js"),
+  targetDirectory = path.join(root, "infra/contact-api/analytics-activity-dist"),
+  collectDirectory = path.join(root, "infra/contact-api/analytics-dist"),
+  measureDirectory = path.join(root, "infra/contact-api/analytics-measure-dist"),
+  reportDirectory = path.join(root, "infra/contact-api/analytics-report-dist"),
+  contactDirectory = path.join(root, "infra/contact-api/dist"),
+  adminDirectory = path.join(root, "infra/contact-api/admin-dist"),
+} = {}) {
+  const target = path.resolve(targetDirectory);
+  const reserved = [collectDirectory, measureDirectory, reportDirectory, contactDirectory, adminDirectory].map((directory) =>
+    path.resolve(directory),
+  );
+  for (const other of reserved) {
+    if (target === other || target.startsWith(`${other}${path.sep}`) || other.startsWith(`${target}${path.sep}`)) {
+      throw new Error("The activity bundle directory must not overlap the collect, measurement, report, contact, or admin bundle.");
+    }
+  }
+  if (!statSync(source, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error("The activity bundle is missing. Build infra/analytics first.");
+  }
+  rmSync(target, { recursive: true, force: true });
+  mkdirSync(target, { recursive: true });
+  const destination = path.join(target, "activity.js");
+  copyFileSync(source, destination);
+  const staged = readFileSync(destination);
+  if (staged.length === 0) throw new Error("The staged activity bundle is empty.");
+  return destination;
+}
+
 if (process.argv[1]?.endsWith("stage-analytics-bundle.mjs")) {
   stageAnalyticsBundle();
   stageMeasureBundle();
   stageReportBundle();
+  stageActivityBundle();
 }

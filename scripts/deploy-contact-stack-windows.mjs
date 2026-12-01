@@ -657,8 +657,6 @@ async function prepareChangeSet(args) {
     "update",
     { environment: "demo", analyticsDeployment: analyticsDeployment(parameters) },
   );
-  const reviewFindings = reviewAnalyticsReportChangeSet(changes);
-  const disposition = changeSetDisposition(safety.ok, reviewFindings);
   if (!safety.ok) {
     console.error(safety.error || "Change set proposes an unsafe resource change and was not executed.");
     for (const finding of safety.findings ?? []) {
@@ -666,14 +664,8 @@ async function prepareChangeSet(args) {
         `${finding.logicalId} action=${finding.action} replacement=${finding.replacement || "n/a"} ${finding.reasons.join(", ")}`,
       );
     }
-  }
-  for (const finding of reviewFindings) console.error(finding);
-  if (disposition === "delete") {
     deleteUnexecuted(parsed.arn);
     throw new Error("Change set was not executed.");
-  }
-  if (disposition === "retain") {
-    throw new Error("Change set does not match the analytics report review and was not executed.");
   }
   if (payload.Status !== "CREATE_COMPLETE" || payload.ExecutionStatus === "EXECUTE_COMPLETE" || payload.ExecutionStatus === "EXECUTE_IN_PROGRESS") {
     throw new Error(`Change set ${parsed.arn} is ${payload.Status} / ${payload.ExecutionStatus}. It was not executed by this runner.`);

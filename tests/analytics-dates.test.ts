@@ -8,6 +8,7 @@ import {
   journeyBounds,
   londonDate,
   londonMidnightUtc,
+  londonWallTimeToUtc,
   reportingWindow,
   retentionInstant,
   validateReportRange,
@@ -38,6 +39,10 @@ describe("London reporting dates", () => {
     expect(londonMidnightUtc("2026-03-29").toISOString()).toBe("2026-03-29T00:00:00.000Z");
     expect(londonMidnightUtc("2026-03-30").toISOString()).toBe("2026-03-29T23:00:00.000Z");
     expect(londonMidnightUtc("2026-10-25").toISOString()).toBe("2026-10-24T23:00:00.000Z");
+    expect(londonWallTimeToUtc("2026-01-15T12:30")).toBe("2026-01-15T12:30:00.000Z");
+    expect(londonWallTimeToUtc("2026-07-15T12:30")).toBe("2026-07-15T11:30:00.000Z");
+    expect(londonWallTimeToUtc("2026-03-29T01:30")).toBeNull();
+    expect(londonWallTimeToUtc("2026-10-25T01:30")).toBe("2026-10-25T00:30:00.000Z");
     expect(londonMidnightUtc("2026-10-26").toISOString()).toBe("2026-10-26T00:00:00.000Z");
   });
 

@@ -98,9 +98,41 @@ export const MARKETING_UPDATE_ADDITIONS = [
   "MarketingPublicUnsubscribePermission",
 ];
 
+/**
+ * Exact logical IDs a demo update may add for the enquiry chatbot.
+ * Production updates never add them. The list has no wildcards.
+ * The visitor message event is PostChatVisitorMessage so its permission is not
+ * the obsolete ContactFunctionPostChatMessagePermission name.
+ * SAM names each HttpApi permission as {FunctionLogicalId}{EventLogicalId}Permission.
+ */
+export const CHAT_UPDATE_ADDITIONS = [
+  "ChatIdleLogGroup",
+  "ChatIdleFunctionRole",
+  "ChatIdleFunction",
+  "ChatIdleFunctionSchedule",
+  "ChatIdleFunctionInvokePermission",
+  "ChatEmailDLQ",
+  "ChatEmailQueue",
+  "ChatDispatchLogGroup",
+  "ChatDispatchFunctionRole",
+  "ChatDispatchFunction",
+  "ChatDispatchFunctionSchedule",
+  "ChatDispatchFunctionInvokePermission",
+  "ChatEmailWorkerLogGroup",
+  "ChatEmailWorkerRole",
+  "ChatEmailWorkerFunction",
+  "ChatEmailEventSource",
+  "ContactFunctionPostChatStartPermission",
+  "ContactFunctionPostChatVisitorMessagePermission",
+  "ContactFunctionPostChatCheckpointPermission",
+  "ContactFunctionPostChatCompletePermission",
+  "ContactFunctionGetChatStatusPermission",
+];
+
 const adminAdditions = new Set(ADMIN_UPDATE_ADDITIONS);
 const analyticsAdditions = new Set(ANALYTICS_UPDATE_ADDITIONS);
 const marketingAdditions = new Set(MARKETING_UPDATE_ADDITIONS);
+const chatAdditions = new Set(CHAT_UPDATE_ADDITIONS);
 
 function analyticsAdditionsAllowed(environment, analyticsDeployment) {
   return environment === "demo" && analyticsDeployment === "enabled";
@@ -110,11 +142,16 @@ function marketingAdditionsAllowed(environment) {
   return environment === "demo";
 }
 
+function chatAdditionsAllowed(environment) {
+  return environment === "demo";
+}
+
 /**
  * An update of an existing stack may modify resources in place.
  * It may add only ADMIN_UPDATE_ADDITIONS.
  * Analytics IDs are additional only when environment is demo and
  * analyticsDeployment is enabled. Both values must be passed explicitly.
+ * Marketing and chatbot IDs are additional only when environment is demo.
  * It may not remove or replace anything.
  * Protected logical ids: LeadsTable, ContactFunction, ContactRetryFunction,
  * ContactHttpApi, ContactLogGroup, ContactRetryLogGroup.
@@ -128,6 +165,9 @@ export function findUnsafeChanges(changes, { mode, environment = "", analyticsDe
   }
   if (marketingAdditionsAllowed(environment)) {
     for (const logicalId of marketingAdditions) allowedAdditions.add(logicalId);
+  }
+  if (chatAdditionsAllowed(environment)) {
+    for (const logicalId of chatAdditions) allowedAdditions.add(logicalId);
   }
   const findings = [];
   for (const change of changes ?? []) {

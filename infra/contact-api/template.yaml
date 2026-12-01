@@ -160,6 +160,9 @@ Resources:
           SMTP_TO: dgv@mydgv.com,priya.yadav@mydgv.com,nitin.bhatt@mydgv.com,prashant@occasionfun.co.uk,bids@occasionfun.co.uk
           NOTIFICATION_SUBJECT_PREFIX: !If [IsProduction, "[PROD]", "[DEMO]"]
           LEAD_RETENTION_DAYS: "365"
+  # BEGIN DEMO CHAT ENVIRONMENT
+          CHATBOT_ENABLED: "true"
+  # END DEMO CHAT ENVIRONMENT
       Policies:
         - Statement:
             - Effect: Allow
@@ -172,6 +175,19 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SmtpSecretArn
+            - !If
+              - IsProduction
+              - !Ref AWS::NoValue
+              - Effect: Allow
+                Action: dynamodb:TransactWriteItems
+                Resource: !GetAtt LeadsTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "chat#*"
+                      - "chat-outbox#*"
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
       Events:
         PostContact:
           Type: HttpApi
@@ -179,6 +195,38 @@ Resources:
             ApiId: !Ref ContactHttpApi
             Path: /contact
             Method: POST
+  # BEGIN DEMO CHAT ROUTES
+        PostChatStart:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/start
+            Method: POST
+        PostChatVisitorMessage:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/message
+            Method: POST
+        PostChatCheckpoint:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/checkpoint
+            Method: POST
+        PostChatComplete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/complete
+            Method: POST
+        GetChatStatus:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/status
+            Method: GET
+  # END DEMO CHAT ROUTES
 
   ContactRetryFunction:
     Type: AWS::Serverless::Function
@@ -233,14 +281,295 @@ Resources:
         AllowOrigins: !Ref AllowedOrigins
         AllowHeaders:
           - content-type
+          - authorization
         AllowMethods:
           - POST
+          - GET
           - OPTIONS
         MaxAge: 600
       DefaultRouteSettings:
         ThrottlingBurstLimit: 10
         ThrottlingRateLimit: 5
         DetailedMetricsEnabled: true
+
+  # BEGIN DEMO CHAT RESOURCES
+  # Demo only. Production rendering removes this region.
+  ChatIdleLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-chat-idle
+      RetentionInDays: 30
+
+  ChatIdleFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: occasionfun-co-uk-chat-idle
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ChatIdleLeads
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub "${LeadsTable.Arn}/index/notification-due"
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:LeadingKeys:
+                      - chat-active
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt LeadsTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "chat#*"
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action: dynamodb:TransactWriteItems
+                Resource: !GetAtt LeadsTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "chat#*"
+                      - "chat-outbox#*"
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !GetAtt ChatIdleLogGroup.Arn
+                  - !Sub "${ChatIdleLogGroup.Arn}:*"
+
+  ChatIdleFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ChatIdleLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-chat-idle
+      Handler: handler.idleHandler
+      CodeUri: chat-idle-dist/
+      Timeout: 60
+      Description: Completes inactive chatbot conversations. Does not send email.
+      Role: !GetAtt ChatIdleFunctionRole.Arn
+      Environment:
+        Variables:
+          LEADS_TABLE_NAME: !Ref LeadsTable
+
+  ChatIdleFunctionSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: occasionfun-co-uk-chat-idle
+      Description: Completes inactive chatbot conversations.
+      ScheduleExpression: rate(1 minute)
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt ChatIdleFunction.Arn
+          Id: ChatIdleFunctionScheduleTarget
+
+  ChatIdleFunctionInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatIdleFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ChatIdleFunctionSchedule.Arn
+
+  ChatEmailDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: occasionfun-co-uk-chat-email-dlq
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  ChatEmailQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: occasionfun-co-uk-chat-email
+      VisibilityTimeout: 180
+      MessageRetentionPeriod: 345600
+      ReceiveMessageWaitTimeSeconds: 0
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ChatEmailDLQ.Arn
+        maxReceiveCount: 5
+
+  ChatDispatchLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-chat-dispatch
+      RetentionInDays: 30
+
+  ChatDispatchFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: occasionfun-co-uk-chat-dispatch
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ChatDispatchOutbox
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub "${LeadsTable.Arn}/index/notification-due"
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:LeadingKeys:
+                      - chat-outbox-pending
+                      - chat-outbox-publishing
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: !GetAtt LeadsTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "chat-outbox#*"
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt ChatEmailQueue.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !GetAtt ChatDispatchLogGroup.Arn
+                  - !Sub "${ChatDispatchLogGroup.Arn}:*"
+
+  ChatDispatchFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ChatDispatchLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-chat-dispatch
+      Handler: handler.dispatchHandler
+      CodeUri: chat-dispatch-dist/
+      Timeout: 60
+      Description: Publishes chatbot notification jobs. Does not send email.
+      Role: !GetAtt ChatDispatchFunctionRole.Arn
+      Environment:
+        Variables:
+          LEADS_TABLE_NAME: !Ref LeadsTable
+          CHAT_EMAIL_QUEUE_URL: !Ref ChatEmailQueue
+
+  ChatDispatchFunctionSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: occasionfun-co-uk-chat-dispatch
+      Description: Publish due chatbot notification jobs.
+      ScheduleExpression: rate(1 minute)
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt ChatDispatchFunction.Arn
+          Id: ChatDispatchFunctionScheduleTarget
+
+  ChatDispatchFunctionInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatDispatchFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ChatDispatchFunctionSchedule.Arn
+
+  ChatEmailWorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-chat-email
+      RetentionInDays: 30
+
+  ChatEmailWorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: occasionfun-co-uk-chat-email
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ChatEmailDelivery
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt LeadsTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "chat#*"
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                  - sqs:ChangeMessageVisibility
+                Resource: !GetAtt ChatEmailQueue.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SmtpSecretArn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !GetAtt ChatEmailWorkerLogGroup.Arn
+                  - !Sub "${ChatEmailWorkerLogGroup.Arn}:*"
+
+  ChatEmailWorkerFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ChatEmailWorkerLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-chat-email
+      Handler: handler.emailHandler
+      CodeUri: chat-email-dist/
+      Timeout: 30
+      Description: Sends chatbot enquiry transcripts through the existing SMTP secret.
+      Role: !GetAtt ChatEmailWorkerRole.Arn
+      Environment:
+        Variables:
+          LEADS_TABLE_NAME: !Ref LeadsTable
+          SMTP_SECRET_ARN: !Ref SmtpSecretArn
+          SMTP_FROM: enquiries@occasionfun.co.uk
+          SMTP_TO: dgv@mydgv.com,priya.yadav@mydgv.com,nitin.bhatt@mydgv.com,prashant@occasionfun.co.uk,bids@occasionfun.co.uk
+          NOTIFICATION_SUBJECT_PREFIX: "[DEMO]"
+
+  ChatEmailEventSource:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt ChatEmailQueue.Arn
+      FunctionName: !Ref ChatEmailWorkerFunction
+      BatchSize: 1
+      Enabled: true
+      FunctionResponseTypes:
+        - ReportBatchItemFailures
+
+  # END DEMO CHAT RESOURCES
 
   # BEGIN DEMO ADMIN RESOURCES
   # Created only when Environment is demo. Production rendering removes this region.

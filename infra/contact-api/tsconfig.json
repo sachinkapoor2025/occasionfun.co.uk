@@ -14,5 +14,5 @@
       "@/*": ["../../src/*"]
     }
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "../../src/lib/validation.ts", "../../src/config/company.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "../../src/lib/validation.ts", "../../src/lib/chatbot/**/*.ts", "../../src/config/company.ts", "../../src/content/policies.ts", "../../src/content/services.ts"]
 }

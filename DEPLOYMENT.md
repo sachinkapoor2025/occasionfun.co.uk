@@ -51,7 +51,7 @@ Sequence:
 
 The demo stack is not created when it is missing. The workflow does not create or update the SMTP secret. Lambda artifacts go to the SAM CLI managed bucket, and the job stops if that bucket is one of the website buckets.
 
-Every demo change set is created with execution role `arn:aws:iam::796174527529:role/occasionfun-cloudformation-demo`. This repository does not create that role and does not contain its policy. After CloudFormation associates it with `occasionfun-co-uk-contact`, later updates of that stack keep using it. Production passes `arn:aws:iam::796174527529:role/occasionfun-cloudformation-production` and rejects the demo role before AWS is called. The stack name, API `0e6zpkvbkj`, table `occasionfun-co-uk-leads`, endpoint, SMTP secret, and existing physical names stay the same. Contact removals and replacements are still rejected before the change set is executed. An update may add only the explicit demo admin logical IDs.
+Every demo change set is created with execution role `arn:aws:iam::796174527529:role/occasionfun-cloudformation-demo`. This repository does not create that role. Its inline policy document is `infra/iam/occasionfun-cloudformation-demo-execution-policy.json`. Analytics table permissions are the separate customer-managed policy `infra/iam/occasionfun-cloudformation-demo-analytics-tables-policy.json`, intended for attachment to that same role. The deploy script does not apply or attach either policy. After CloudFormation associates the role with `occasionfun-co-uk-contact`, later updates of that stack keep using it. Production passes `arn:aws:iam::796174527529:role/occasionfun-cloudformation-production` and rejects the demo role before AWS is called. The stack name, API `0e6zpkvbkj`, table `occasionfun-co-uk-leads`, endpoint, SMTP secret, and existing physical names stay the same. Contact removals and replacements are still rejected before the change set is executed. An update may add only the explicit demo admin logical IDs.
 
 Every Demo deployment must pass `AdminDeploymentPhase=api` explicitly on stack `occasionfun-co-uk-contact`. The automated job does. `scripts/assert-deploy-config.mjs` rejects a missing phase, `none`, `identity`, and any other value before AWS is called. `api` keeps the existing pool, client, group, and admin API. Those resources are conditional. The pool, client, and group use `DeletionPolicy: Delete` and `UpdateReplacePolicy: Retain`, so a deployment that removed them would delete them. Do not pass these Demo parameters to `occasionfun-co-uk-prod-contact`. Production must not pass `AdminDeploymentPhase`.
 
@@ -62,6 +62,7 @@ Environment: demo
 SmtpSecretArn: arn:aws:secretsmanager:eu-west-2:796174527529:secret:occasionfun-co-uk/contact/smtp-32Px2G
 AllowedOrigins: "https://occasionfun.co.uk,https://www.occasionfun.co.uk,https://d2oib89bmco9su.amplifyapp.com,https://demo.d2oib89bmco9su.amplifyapp.com"
 AdminDeploymentPhase: api
+AnalyticsDeployment: enabled
 ```
 
 Build before creating the change set:
@@ -94,6 +95,8 @@ bash scripts/deploy-contact-stack.sh \
 
 `--no-execute` creates the change set with `sam deploy --no-execute-changeset`, writes it for `scripts/assert-safe-change-set.mjs`, and stops when the check passes. It does not call `execute-change-set`. If the guard fails, the script deletes the unexecuted change set. `No changes to deploy` is the only successful result that leaves no change set. Do not execute a change set whose `AdminUserPool` replacement is `True` or `Conditional`; the guard rejects that change set. The automated Demo job does not pass `--no-execute`, so a change set that passes the guard is executed by that job.
 
+On Windows, PowerShell does not provide WSL `/bin/bash`. Use `scripts/deploy-contact-stack-windows.mjs` after the same build. It is a Node runner, so it does not need Bash or WSL. `--no-execute` is mandatory. The file contains `--no-execute-changeset` and has no `execute-change-set` call. It uses the AWS CLI credential chain and still requires account `796174527529` in `eu-west-2`. It does not read or set access keys. The Bash script remains the CI path, because that job injects static keys and executes a change set that has passed the guard. Pass the same arguments as the Bash command, plus `--expected-report-sha256` with the SHA-256 of `infra/contact-api/analytics-report-dist/report.js`. The parameter file must include `AnalyticsDeployment: enabled`. `--check-only` validates the arguments and the parameter file and does not call AWS. A safety-check failure still deletes the unexecuted change set.
+
 Executing a reviewed change set is a separate command. The command above does not run it:
 
 ```bash
@@ -101,7 +104,42 @@ aws cloudformation execute-change-set --change-set-name CHANGE_SET_ARN --region 
 aws cloudformation wait stack-update-complete --stack-name occasionfun-co-uk-contact --region eu-west-2
 ```
 
-This repository does not define the `occasionfun-cloudformation-demo` policy. Do not substitute `occasionfun-cloudformation-production`.
+The `occasionfun-cloudformation-demo` inline policy document is `infra/iam/occasionfun-cloudformation-demo-execution-policy.json`. The analytics table policy is `infra/iam/occasionfun-cloudformation-demo-analytics-tables-policy.json`. The chatbot deployment policy is `infra/iam/occasionfun-cloudformation-demo-chat-execution-policy.json`. The deploy script does not apply or attach any of these documents. Do not substitute `occasionfun-cloudformation-production`.
+
+Applying these documents is a separate manual step. Replace the existing inline policy `OccasionFunCloudFormationDemoExecutionPolicy`; do not add a second inline policy. Create the customer-managed policy `OccasionFunDemoAnalyticsTablesPolicy` and attach it to `occasionfun-cloudformation-demo`. Do not attach it to `occasionfun-cloudformation-production`.
+
+`infra/iam/occasionfun-cloudformation-demo-chat-execution-policy.json` is a customer-managed IAM policy, not an inline policy. Its policy name is `OccasionFunCloudFormationDemoChatExecutionPolicy`. It lets the Demo CloudFormation role create and manage only the chatbot email queue, the chatbot dead-letter queue, the two named chatbot EventBridge schedules, and the chat email event-source mapping. Attach it exclusively to `occasionfun-cloudformation-demo`. Do not attach it with `put-role-policy`. Do not add it as another inline policy. The role inline quota is 10,240 characters for all inline policies combined. This inline document is 10,195 characters and the chatbot document is 1,431 characters, so attaching both inline would be 11,626 characters and would be rejected.
+
+Replace the inline policy first. That replacement adds the `events:DeleteRule` exception for `occasionfun-co-uk-chat-idle` and `occasionfun-co-uk-chat-dispatch`. Create and attach the customer-managed chatbot policy only after that replacement. Until the inline policy is replaced, its existing deny still blocks `events:DeleteRule` on those two rules. Do not attach `OccasionFunCloudFormationDemoChatExecutionPolicy` to `occasionfun-cloudformation-production` or to any other role.
+
+`aws iam create-policy` returns the policy ARN. This repository does not record an ARN for the chatbot policy, because the policy has not been created. Pass the ARN from that response to `attach-role-policy`. Do not invent an ARN.
+
+```bash
+aws iam put-role-policy --role-name occasionfun-cloudformation-demo --policy-name OccasionFunCloudFormationDemoExecutionPolicy --policy-document file://infra/iam/occasionfun-cloudformation-demo-execution-policy.json
+aws iam create-policy --policy-name OccasionFunDemoAnalyticsTablesPolicy --policy-document file://infra/iam/occasionfun-cloudformation-demo-analytics-tables-policy.json
+aws iam attach-role-policy --role-name occasionfun-cloudformation-demo --policy-arn arn:aws:iam::796174527529:policy/OccasionFunDemoAnalyticsTablesPolicy
+aws iam create-policy --policy-name OccasionFunCloudFormationDemoChatExecutionPolicy --policy-document file://infra/iam/occasionfun-cloudformation-demo-chat-execution-policy.json
+aws iam attach-role-policy --role-name occasionfun-cloudformation-demo --policy-arn POLICY_ARN_RETURNED_BY_CREATE_POLICY
+```
+
+Do not run the analytics `create-policy` command again when `OccasionFunDemoAnalyticsTablesPolicy` already exists. The chatbot `create-policy` command is the new step.
+
+Verify the Demo role after those commands, and do not change the production role while checking it:
+
+- `aws iam list-role-policies --role-name occasionfun-cloudformation-demo` returns only `OccasionFunCloudFormationDemoExecutionPolicy`.
+- `aws iam get-role-policy --role-name occasionfun-cloudformation-demo --policy-name OccasionFunCloudFormationDemoExecutionPolicy` returns one inline document. Its whitespace-excluded size is 10,195 characters, within the 10,240-character role aggregate.
+- `aws iam list-attached-role-policies --role-name occasionfun-cloudformation-demo` includes `OccasionFunCloudFormationDemoChatExecutionPolicy`.
+- `aws iam get-policy` for the ARN returned by `create-policy` shows that customer-managed policy. Its whitespace-excluded size is 1,431 characters, within the 6,144-character managed-policy quota.
+- `aws iam list-attached-role-policies --role-name occasionfun-cloudformation-production` does not include `OccasionFunCloudFormationDemoChatExecutionPolicy`.
+- `aws iam get-role --role-name occasionfun-cloudformation-demo` still shows no permissions boundary.
+
+The inline document omits statement IDs so that it remains under the 10,240-character role inline quota. Statement IDs do not change authorization. Each customer-managed policy must stay within the 6,144-character managed-policy quota.
+
+The chatbot permissions added to the inline policy are limited to the three chatbot roles, functions, and log groups. `iam:PassRole` includes `occasionfun-co-uk-chat-idle`, `occasionfun-co-uk-chat-dispatch`, and `occasionfun-co-uk-chat-email` only when the role is passed to `lambda.amazonaws.com`. Those ARNs were added to the existing PassRole statement, which still lists the previously approved admin and analytics roles. Lambda lifecycle actions for the chatbot name only `occasionfun-co-uk-chat-idle`, `occasionfun-co-uk-chat-dispatch`, and `occasionfun-co-uk-chat-email`. Log-group actions name only `/aws/lambda/occasionfun-co-uk-chat-idle`, `/aws/lambda/occasionfun-co-uk-chat-dispatch`, and `/aws/lambda/occasionfun-co-uk-chat-email`, including their `:*` streams. The managed policy allows SQS actions only on `occasionfun-co-uk-chat-email` and `occasionfun-co-uk-chat-email-dlq`, and EventBridge actions only on rules `occasionfun-co-uk-chat-idle` and `occasionfun-co-uk-chat-dispatch`. No statement grants `iam:TagRole` for those chatbot roles. The template does not tag them. No chatbot statement names a production resource.
+
+`lambda:CreateEventSourceMapping` is allowed on resource `*` only when `lambda:FunctionArn` is `arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-chat-email`. Get, update, and delete stay on `arn:aws:lambda:eu-west-2:796174527529:event-source-mapping:*` with that same function condition. IAM does not authorize create against the event-source-mapping resource type.
+
+The inline policy denies `apigateway:DELETE` on `arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj` and on `arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj/*`. An HTTP API route ARN uses the generated route ID, not the route path: `arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj/routes/l2p9dfd` is `POST /contact`, and its integration is `arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj/integrations/zd8biu4`. API Gateway assigns a new route ID and integration ID only when it creates each chatbot route. `DeleteRoute` has no condition key for the route path. `DeleteIntegration` can see resource tags, but this role can already tag API Gateway resources, so a tag exception could be added to the contact route and is not a safe distinction. An allow on `routes/*` or `integrations/*` would also allow deletion of every other route and integration, including `POST /contact` unless a second deny listed that exact ID, and it would be wildcard deletion across those collections. The deny is unchanged. Contact route `l2p9dfd`, integration `zd8biu4`, the API itself, and its stages remain denied. A chatbot route cannot yet be named separately, so deletion of that future route remains denied as well. After a deploy has created the chatbot routes, a later reviewed change can name those exact route and integration ARNs. Until then, do not remove the `0e6zpkvbkj/*` deny, and do not delete `POST /contact` to unblock a rollback.
 
 ### Amplify auto-build
 

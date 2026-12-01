@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { EnquiryChat } from "@/components/chat/EnquiryChat";
 import { Footer } from "./Footer";
 import { Header } from "./Header";
 
@@ -24,6 +25,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
         {children}
       </main>
       <Footer />
+      <EnquiryChat />
     </>
   );
 }

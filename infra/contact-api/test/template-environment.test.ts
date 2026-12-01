@@ -58,7 +58,7 @@ describe("contact API environments", () => {
     expect(hasLiteralLine(template, "LogGroupName", demoNames.retryLogGroup)).toBe(true);
     expect(hasLiteralLine(template, "FunctionName", demoNames.contactFunction)).toBe(true);
     expect(hasLiteralLine(template, "FunctionName", demoNames.retryFunction)).toBe(true);
-    const contactResources = template.slice(0, template.indexOf("  # BEGIN DEMO ADMIN RESOURCES"));
+    const contactResources = template.slice(0, template.indexOf("  # BEGIN DEMO CHAT RESOURCES"));
     expect(contactResources).not.toMatch(/^ +(TableName|LogGroupName|FunctionName):\s*[!{]/m);
     expect(template).not.toContain("ContactRetryFunctionRetrySchedulePermission:");
     const schedule = template.slice(
@@ -101,6 +101,8 @@ describe("contact API environments", () => {
       "MarketingWorkspacePostPermission",
       "MarketingSchedulePermission",
       "MarketingPublicUnsubscribePermission",
+      "ChatIdleFunctionInvokePermission",
+      "ChatDispatchFunctionInvokePermission",
     ];
     expect(template.match(/Type:\s*AWS::Lambda::Permission/g)).toHaveLength(lambdaPermissions.length);
     for (const logicalId of lambdaPermissions) {
@@ -160,11 +162,16 @@ describe("contact API environments", () => {
   });
 
   it("points both functions at the table created by the same stack", () => {
-    expect(template.match(/LEADS_TABLE_NAME: !Ref LeadsTable/g)).toHaveLength(3);
-    expect(template.match(/!GetAtt LeadsTable\.Arn/g)).toHaveLength(3);
+    expect(template.match(/LEADS_TABLE_NAME: !Ref LeadsTable/g)).toHaveLength(6);
+    expect(template.match(/!GetAtt LeadsTable\.Arn/g)).toHaveLength(8);
     const production = renderContactTemplate(template, "prod");
     expect(production.match(/LEADS_TABLE_NAME: !Ref LeadsTable/g)).toHaveLength(2);
-    expect(production.match(/!GetAtt LeadsTable\.Arn/g)).toHaveLength(2);
+    expect(production.match(/!GetAtt LeadsTable\.Arn/g)).toHaveLength(3);
+    expect(production).not.toContain("ChatIdleFunction");
+    expect(production).not.toContain("ChatEmailQueue");
+    expect(production).not.toContain("ChatDispatchFunction");
+    expect(production).not.toContain("occasionfun-co-uk-chat-idle");
+    expect(production).not.toContain("occasionfun-co-uk-chat-email");
     expect(template).toContain("${LeadsTable.Arn}/index/notification-due");
     expect(template).not.toMatch(/arn:aws:dynamodb:/);
     expect(template).toContain(`TableName: ${demoNames.table}`);
@@ -177,19 +184,19 @@ describe("contact API environments", () => {
     expect(secret).toContain(
       'AllowedPattern: "^arn:aws:secretsmanager:eu-west-2:[0-9]{12}:secret:occasionfun-co-uk/contact/smtp-.+$"',
     );
-    expect(template.match(/SMTP_SECRET_ARN: !Ref SmtpSecretArn/g)).toHaveLength(2);
+    expect(template.match(/SMTP_SECRET_ARN: !Ref SmtpSecretArn/g)).toHaveLength(3);
     expect(template).not.toMatch(/Type:\s*AWS::SecretsManager::Secret/);
-    expect(template.match(/secretsmanager:GetSecretValue/g)).toHaveLength(2);
+    expect(template.match(/secretsmanager:GetSecretValue/g)).toHaveLength(3);
 
     const demoPhysicalNames = new Set(Object.values(demoNames).filter((name) => name !== "[DEMO]"));
     const prodPhysicalNames = new Set(Object.values(prodNames).filter((name) => name !== "[PROD]"));
     expect([...demoPhysicalNames].filter((name) => prodPhysicalNames.has(name))).toEqual([]);
-    expect(template.match(/SMTP_FROM: enquiries@occasionfun.co.uk/g)).toHaveLength(2);
+    expect(template.match(/SMTP_FROM: enquiries@occasionfun.co.uk/g)).toHaveLength(3);
     expect(
       template.match(
         /SMTP_TO: dgv@mydgv.com,priya.yadav@mydgv.com,nitin.bhatt@mydgv.com,prashant@occasionfun.co.uk,bids@occasionfun.co.uk/g,
       ),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
   });
 
   it("requires a separate explicit origin list for each deployment", () => {
