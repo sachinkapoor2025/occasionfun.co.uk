@@ -1,4 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { PROTECTED_LOGICAL_IDS } from "./deployment-targets.mjs";
 
 const protectedIds = new Set(PROTECTED_LOGICAL_IDS);
@@ -201,6 +204,279 @@ function isStableDemoMarketingPermission(resource, environment, dependenciesStab
 }
 
 /**
+ * Demo-only exception for an unresolved Conditional classification.
+ * These two permissions use Fn::GetAtt on explicitly named default-bus rules.
+ * The exception does not accept a changed SourceArn, a renamed rule, a
+ * replaced rule or function, or any other Lambda permission.
+ */
+export const CHAT_SCHEDULE_ACCOUNT_ID = "796174527529";
+export const CHAT_SCHEDULE_REGION = "eu-west-2";
+export const CHAT_SCHEDULE_PERMISSIONS = Object.freeze({
+  ChatDispatchFunctionInvokePermission: Object.freeze({
+    ruleLogicalId: "ChatDispatchFunctionSchedule",
+    functionLogicalId: "ChatDispatchFunction",
+    ruleName: "occasionfun-co-uk-chat-dispatch",
+    functionName: "occasionfun-co-uk-chat-dispatch",
+    sourceArn: "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-chat-dispatch",
+    statementId: "occasionfun-co-uk-contact-ChatDispatchFunctionInvokePermission-Ayd2syQrysbe",
+    roleLogicalId: "ChatDispatchFunctionRole",
+  }),
+  ChatIdleFunctionInvokePermission: Object.freeze({
+    ruleLogicalId: "ChatIdleFunctionSchedule",
+    functionLogicalId: "ChatIdleFunction",
+    ruleName: "occasionfun-co-uk-chat-idle",
+    functionName: "occasionfun-co-uk-chat-idle",
+    sourceArn: "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-chat-idle",
+    statementId: "occasionfun-co-uk-contact-ChatIdleFunctionInvokePermission-OE2Jzxe6XK5v",
+    roleLogicalId: "ChatIdleFunctionRole",
+  }),
+});
+
+const chatSchedulePermissionIds = new Set(Object.keys(CHAT_SCHEDULE_PERMISSIONS));
+
+function resourceChangesFor(changes, logicalId) {
+  return (changes ?? []).filter(
+    (change) => (change?.ResourceChange?.LogicalResourceId ?? "") === logicalId,
+  );
+}
+
+function detailList(resource) {
+  if (!resource || !Array.isArray(resource.Details) || resource.Details.length === 0) return null;
+  return resource.Details;
+}
+
+function templateBlock(templateText, logicalId) {
+  if (typeof templateText !== "string" || templateText.length === 0) return null;
+  const lines = templateText.split(/\r?\n/);
+  const start = lines.findIndex((line) => line === `  ${logicalId}:`);
+  if (start < 0) return null;
+  let end = lines.length;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^  [A-Za-z0-9]+:/.test(lines[index])) {
+      end = index;
+      break;
+    }
+  }
+  return lines.slice(start, end).join("\n");
+}
+
+function getAttLogicalIds(block) {
+  const ids = [];
+  for (const match of block.matchAll(/!GetAtt ([A-Za-z0-9]+)\.Arn/g)) ids.push(match[1]);
+  for (const match of block.matchAll(/Fn::GetAtt:\s*\n\s*-\s*([A-Za-z0-9]+)\s*\n\s*-\s*Arn/g)) {
+    ids.push(match[1]);
+  }
+  return ids;
+}
+
+function referencedFunction(block) {
+  const short = block.match(/FunctionName:\s*!Ref ([A-Za-z0-9]+)/);
+  if (short) return short[1];
+  const expanded = block.match(/FunctionName:\s*\n\s*Ref:\s*([A-Za-z0-9]+)/);
+  return expanded ? expanded[1] : "";
+}
+
+function templateProvesChatSchedule(templateText, spec) {
+  const schedule = templateBlock(templateText, spec.ruleLogicalId);
+  const permission = templateBlock(templateText, spec.logicalId);
+  const fn = templateBlock(templateText, spec.functionLogicalId);
+  if (!schedule || !permission || !fn) return false;
+  if (!schedule.includes("Type: AWS::Events::Rule")) return false;
+  if (!permission.includes("Type: AWS::Lambda::Permission")) return false;
+  if (!fn.includes("Type: AWS::Serverless::Function") && !fn.includes("Type: AWS::Lambda::Function")) {
+    return false;
+  }
+  const names = [...schedule.matchAll(/^\s*Name:\s*(\S+)\s*$/gm)].map((match) => match[1]);
+  if (names.length !== 1 || names[0] !== spec.ruleName) return false;
+  if (/^\s*EventBusName:/m.test(schedule)) return false;
+  if (!/^\s*ScheduleExpression:\s*rate\(1 minute\)\s*$/m.test(schedule)) return false;
+  if (!/^\s*State:\s*ENABLED\s*$/m.test(schedule)) return false;
+  const scheduleTargets = getAttLogicalIds(schedule);
+  if (scheduleTargets.length !== 1 || scheduleTargets[0] !== spec.functionLogicalId) return false;
+  if (!/^\s*Principal:\s*events\.amazonaws\.com\s*$/m.test(permission)) return false;
+  if (referencedFunction(permission) !== spec.functionLogicalId) return false;
+  const permissionSources = getAttLogicalIds(permission);
+  if (permissionSources.length !== 1 || permissionSources[0] !== spec.ruleLogicalId) return false;
+  const functionNames = [...fn.matchAll(/^\s*FunctionName:\s*(\S+)\s*$/gm)].map((match) => match[1]);
+  if (functionNames.length !== 1 || functionNames[0] !== spec.functionName) return false;
+  const roleReferences = getAttLogicalIds(fn);
+  return roleReferences.length === 1 && roleReferences[0] === spec.roleLogicalId;
+}
+
+function parseDeployedPolicy(value) {
+  if (!value || typeof value !== "object") return null;
+  const raw = Object.prototype.hasOwnProperty.call(value, "Policy") ? value.Policy : value;
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (raw && typeof raw === "object" && Array.isArray(raw.Statement)) return raw;
+  return null;
+}
+
+function deployedPolicyMatches(policyValue, spec) {
+  const policy = parseDeployedPolicy(policyValue);
+  if (!policy || !Array.isArray(policy.Statement) || policy.Statement.length !== 1) return false;
+  const statement = policy.Statement[0];
+  const principal = statement?.Principal?.Service;
+  const sourceArn = statement?.Condition?.ArnLike?.["AWS:SourceArn"];
+  return (
+    statement?.Sid === spec.statementId &&
+    statement?.Effect === "Allow" &&
+    principal === "events.amazonaws.com" &&
+    statement?.Action === "lambda:InvokeFunction" &&
+    sourceArn === spec.sourceArn &&
+    statement?.Resource === `arn:aws:lambda:${CHAT_SCHEDULE_REGION}:${CHAT_SCHEDULE_ACCOUNT_ID}:function:${spec.functionName}`
+  );
+}
+
+function deployedRuleMatches(rule, spec) {
+  if (!rule || typeof rule !== "object") return false;
+  if (rule.Name !== spec.ruleName || rule.Arn !== spec.sourceArn) return false;
+  if (rule.EventBusName !== undefined && rule.EventBusName !== "default") return false;
+  return true;
+}
+
+function permissionReferenceIsUnresolved(resource, spec) {
+  const details = detailList(resource);
+  if (!details || details.length !== 1) return false;
+  const detail = details[0];
+  if (detail?.Target?.Name !== "SourceArn") return false;
+  if (detail?.Target?.RequiresRecreation !== "Always") return false;
+  if (detail?.ChangeSource !== "ResourceAttribute") return false;
+  if (detail?.CausingEntity !== `${spec.ruleLogicalId}.Arn`) return false;
+  if (detail.BeforeValue !== undefined && detail.BeforeValue !== spec.sourceArn) return false;
+  if (detail.AfterValue !== undefined && detail.AfterValue !== spec.sourceArn) return false;
+  return true;
+}
+
+function scheduleReferenceIsStable(resource, spec) {
+  const details = detailList(resource);
+  if (!details || details.length !== 1) return false;
+  const detail = details[0];
+  if (detail?.Target?.Name !== "Targets") return false;
+  if (detail?.Target?.RequiresRecreation !== "Never") return false;
+  if (detail?.ChangeSource !== "ResourceAttribute") return false;
+  if (detail?.CausingEntity !== `${spec.functionLogicalId}.Arn`) return false;
+  return true;
+}
+
+function functionReferenceIsStable(resource, spec) {
+  const details = detailList(resource);
+  if (!details) return false;
+  return details.every(
+    (detail) => detail?.Target?.Name === "Code" && detail?.Target?.RequiresRecreation === "Never",
+  );
+}
+
+function isProvenChatSchedulePermission(resource, changes, mode, environment, evidence) {
+  const logicalId = resource?.LogicalResourceId ?? "";
+  const spec = CHAT_SCHEDULE_PERMISSIONS[logicalId];
+  if (!spec || mode !== "update" || environment !== "demo") return false;
+  if ((resource.Action ?? "") !== "Modify") return false;
+  if ((resource.Replacement ?? "") !== "Conditional") return false;
+  if ((resource.ResourceType ?? "") !== "AWS::Lambda::Permission") return false;
+  if ((resource.PhysicalResourceId ?? "") !== spec.statementId) return false;
+  if (!permissionReferenceIsUnresolved(resource, spec)) return false;
+  if (!evidence || typeof evidence !== "object") return false;
+  if (evidence.accountId !== CHAT_SCHEDULE_ACCOUNT_ID || evidence.region !== CHAT_SCHEDULE_REGION) {
+    return false;
+  }
+
+  const ruleChanges = resourceChangesFor(changes, spec.ruleLogicalId);
+  const functionChanges = resourceChangesFor(changes, spec.functionLogicalId);
+  if (ruleChanges.length !== 1 || functionChanges.length !== 1) return false;
+  const rule = ruleChanges[0].ResourceChange ?? {};
+  const fn = functionChanges[0].ResourceChange ?? {};
+  if ((rule.Action ?? "") !== "Modify" || (rule.Replacement ?? "") !== "False") return false;
+  if ((rule.ResourceType ?? "") !== "AWS::Events::Rule") return false;
+  if ((rule.PhysicalResourceId ?? "") !== spec.ruleName) return false;
+  if (!scheduleReferenceIsStable(rule, spec)) return false;
+  if ((fn.Action ?? "") !== "Modify" || (fn.Replacement ?? "") !== "False") return false;
+  if ((fn.ResourceType ?? "") !== "AWS::Lambda::Function") return false;
+  if ((fn.PhysicalResourceId ?? "") !== spec.functionName) return false;
+  if (!functionReferenceIsStable(fn, spec)) return false;
+
+  const fullSpec = { ...spec, logicalId };
+  if (!templateProvesChatSchedule(evidence.templateText, fullSpec)) return false;
+  const policies = evidence.policies ?? {};
+  const rules = evidence.rules ?? {};
+  if (!deployedPolicyMatches(policies[spec.functionName], spec)) return false;
+  if (!deployedRuleMatches(rules[spec.ruleName], spec)) return false;
+  return true;
+}
+
+function awsJson(args) {
+  let output;
+  try {
+    output = execFileSync("aws", args, {
+      encoding: "utf8",
+      maxBuffer: 8 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    const stderr = typeof error?.stderr === "string" ? error.stderr.trim() : "";
+    const detail = stderr.split(/\r?\n/).find((line) => line.trim().length > 0) ?? "AWS read failed.";
+    throw new Error(`Deployed chat schedule permission evidence could not be verified. ${detail}`);
+  }
+  return JSON.parse(output);
+}
+
+export function changeSetNeedsChatScheduleProof(payload) {
+  const changes = payload?.Changes;
+  if (!Array.isArray(changes)) return false;
+  return changes.some((change) =>
+    chatSchedulePermissionIds.has(change?.ResourceChange?.LogicalResourceId ?? ""),
+  );
+}
+
+export function loadChatScheduleEvidence() {
+  const identity = awsJson(["sts", "get-caller-identity", "--region", CHAT_SCHEDULE_REGION, "--output", "json"]);
+  if (identity.Account !== CHAT_SCHEDULE_ACCOUNT_ID) {
+    throw new Error("Chat schedule permission evidence is for a different AWS account.");
+  }
+  const templatePath = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../infra/contact-api/template.yaml",
+  );
+  const templateText = readFileSync(templatePath, "utf8");
+  const policies = {};
+  const rules = {};
+  for (const spec of Object.values(CHAT_SCHEDULE_PERMISSIONS)) {
+    policies[spec.functionName] = awsJson([
+      "lambda",
+      "get-policy",
+      "--region",
+      CHAT_SCHEDULE_REGION,
+      "--function-name",
+      spec.functionName,
+      "--output",
+      "json",
+    ]);
+    rules[spec.ruleName] = awsJson([
+      "events",
+      "describe-rule",
+      "--region",
+      CHAT_SCHEDULE_REGION,
+      "--name",
+      spec.ruleName,
+      "--output",
+      "json",
+    ]);
+  }
+  return {
+    accountId: identity.Account,
+    region: CHAT_SCHEDULE_REGION,
+    templateText,
+    policies,
+    rules,
+  };
+}
+
+/**
  * An update of an existing stack may modify resources in place.
  * It may add only ADMIN_UPDATE_ADDITIONS.
  * Analytics IDs are additional only when environment is demo and
@@ -210,13 +486,18 @@ function isStableDemoMarketingPermission(resource, environment, dependenciesStab
  * A demo update may modify MarketingMailInvokePermission and
  * MarketingSchedulePermission when replacement is Conditional, the type is
  * AWS::Lambda::Permission, and their function, role, and rule dependencies
- * are not removed or replaced. Every other conditional replacement is refused.
+ * are not removed or replaced.
+ * A demo update may also leave ChatDispatchFunctionInvokePermission and
+ * ChatIdleFunctionInvokePermission as Conditional only when the change set,
+ * the SAM template, and the deployed rule and resource policy prove that
+ * SourceArn still names the existing schedule rule. Every other conditional
+ * replacement is refused.
  * Protected logical ids: LeadsTable, ContactFunction, ContactRetryFunction,
  * ContactHttpApi, ContactLogGroup, ContactRetryLogGroup.
  * A create change set may add resources and still may not remove or replace them.
  * SAM's "No changes to deploy" message never reaches this checker.
  */
-export function findUnsafeChanges(changes, { mode, environment = "", analyticsDeployment = "disabled" }) {
+export function findUnsafeChanges(changes, { mode, environment = "", analyticsDeployment = "disabled", chatScheduleEvidence } = {}) {
   const allowedAdditions = new Set(adminAdditions);
   if (analyticsAdditionsAllowed(environment, analyticsDeployment)) {
     for (const logicalId of analyticsAdditions) allowedAdditions.add(logicalId);
@@ -235,12 +516,29 @@ export function findUnsafeChanges(changes, { mode, environment = "", analyticsDe
     const replacement = resource.Replacement ?? "";
     const logicalId = resource.LogicalResourceId ?? "unknown";
     const reasons = [];
+    const chatScheduleProven = isProvenChatSchedulePermission(
+      resource,
+      changes,
+      mode,
+      environment,
+      chatScheduleEvidence,
+    );
     if (action === "Remove") reasons.push("deletion");
+    if (chatSchedulePermissionIds.has(logicalId) && action === "Import") reasons.push("import");
     if (
       (replacement === "True" || replacement === "Conditional") &&
-      !isStableDemoMarketingPermission(resource, environment, dependenciesStable)
+      !isStableDemoMarketingPermission(resource, environment, dependenciesStable) &&
+      !chatScheduleProven
     ) {
       reasons.push("replacement");
+    }
+    if (
+      chatSchedulePermissionIds.has(logicalId) &&
+      action === "Modify" &&
+      (replacement === "True" || replacement === "Conditional") &&
+      !chatScheduleProven
+    ) {
+      reasons.push("chat schedule permission exception was not proven");
     }
     if (logicalId === "AnalyticsIngestFunction" && action === "Modify") {
       const codeUpdate = environment === "demo" && replacement !== "True" && replacement !== "Conditional";
@@ -288,6 +586,7 @@ export function inspectChangeSet(payload, mode, options = {}) {
     mode,
     environment: options.environment,
     analyticsDeployment: options.analyticsDeployment,
+    chatScheduleEvidence: options.chatScheduleEvidence,
   });
   if (findings.length > 0) {
     return {
@@ -358,10 +657,29 @@ function readFileArgument(argv) {
 const invokedDirectly = process.argv[1]?.endsWith("assert-safe-change-set.mjs");
 if (invokedDirectly) {
   try {
-    const result = inspectChangeSetFile(readFileArgument(process.argv), readMode(process.argv), {
+    const file = readFileArgument(process.argv);
+    const mode = readMode(process.argv);
+    const options = {
       environment: readOptionalArgument(process.argv, "--environment"),
       analyticsDeployment: readOptionalArgument(process.argv, "--analytics-deployment"),
-    });
+    };
+    let text;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch (error) {
+      if (error && error.code === "ENOENT") throw new Error("Change set file is missing.");
+      throw new Error("Change set file is unreadable.");
+    }
+    let payload;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new Error("Change set file is not valid JSON.");
+    }
+    if (changeSetNeedsChatScheduleProof(payload)) {
+      options.chatScheduleEvidence = loadChatScheduleEvidence();
+    }
+    const result = inspectChangeSet(payload, mode, options);
     if (!result.ok) {
       if (result.findings?.length) printFindings(result.findings);
       else console.error(result.error);

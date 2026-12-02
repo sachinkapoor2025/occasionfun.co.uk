@@ -634,6 +634,338 @@ describe("change set safety", () => {
     expect(removed[0]?.reasons).toContain("deletion");
   });
 
+  const chatDispatchPermission = {
+    logicalId: "ChatDispatchFunctionInvokePermission",
+    ruleLogicalId: "ChatDispatchFunctionSchedule",
+    functionLogicalId: "ChatDispatchFunction",
+    ruleName: "occasionfun-co-uk-chat-dispatch",
+    functionName: "occasionfun-co-uk-chat-dispatch",
+    sourceArn: "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-chat-dispatch",
+    statementId: "occasionfun-co-uk-contact-ChatDispatchFunctionInvokePermission-Ayd2syQrysbe",
+    roleLogicalId: "ChatDispatchFunctionRole",
+  };
+  const chatIdlePermission = {
+    logicalId: "ChatIdleFunctionInvokePermission",
+    ruleLogicalId: "ChatIdleFunctionSchedule",
+    functionLogicalId: "ChatIdleFunction",
+    ruleName: "occasionfun-co-uk-chat-idle",
+    functionName: "occasionfun-co-uk-chat-idle",
+    sourceArn: "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-chat-idle",
+    statementId: "occasionfun-co-uk-contact-ChatIdleFunctionInvokePermission-OE2Jzxe6XK5v",
+    roleLogicalId: "ChatIdleFunctionRole",
+  };
+
+  function chatScheduleTemplate(specs: Array<typeof chatDispatchPermission>) {
+    return specs.map((spec) => `
+  ${spec.functionLogicalId}:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: ${spec.functionName}
+      Role: !GetAtt ${spec.roleLogicalId}.Arn
+  ${spec.ruleLogicalId}:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: ${spec.ruleName}
+      ScheduleExpression: rate(1 minute)
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt ${spec.functionLogicalId}.Arn
+          Id: ${spec.ruleLogicalId}Target
+  ${spec.logicalId}:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ${spec.functionLogicalId}
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ${spec.ruleLogicalId}.Arn
+`).join("\n");
+  }
+
+  function chatPolicy(spec: typeof chatDispatchPermission, sourceArn = spec.sourceArn, sid = spec.statementId) {
+    return {
+      Policy: JSON.stringify({
+        Version: "2012-10-17",
+        Statement: [
+          {
+            Sid: sid,
+            Effect: "Allow",
+            Principal: { Service: "events.amazonaws.com" },
+            Action: "lambda:InvokeFunction",
+            Resource: `arn:aws:lambda:eu-west-2:796174527529:function:${spec.functionName}`,
+            Condition: { ArnLike: { "AWS:SourceArn": sourceArn } },
+          },
+        ],
+      }),
+    };
+  }
+
+  function chatScheduleEvidence(
+    templateText: string,
+    specs: Array<typeof chatDispatchPermission> = [chatDispatchPermission, chatIdlePermission],
+    patch: Record<string, unknown> = {},
+  ) {
+    return {
+      accountId: "796174527529",
+      region: "eu-west-2",
+      templateText,
+      policies: Object.fromEntries(specs.map((spec) => [spec.functionName, chatPolicy(spec)])),
+      rules: Object.fromEntries(specs.map((spec) => [spec.ruleName, {
+        Name: spec.ruleName,
+        Arn: spec.sourceArn,
+        EventBusName: "default",
+      }])),
+      ...patch,
+    };
+  }
+
+  function chatReferenceDetail(name: string, causingEntity: string, recreation: "Always" | "Never") {
+    return {
+      Target: { Attribute: "Properties", Name: name, RequiresRecreation: recreation },
+      Evaluation: "Dynamic",
+      ChangeSource: "ResourceAttribute",
+      CausingEntity: causingEntity,
+    };
+  }
+
+  function chatScheduleChanges(specs: Array<typeof chatDispatchPermission> = [chatDispatchPermission, chatIdlePermission]) {
+    return specs.flatMap((spec) => [
+      {
+        ResourceChange: {
+          Action: "Modify",
+          LogicalResourceId: spec.logicalId,
+          PhysicalResourceId: spec.statementId,
+          ResourceType: "AWS::Lambda::Permission",
+          Replacement: "Conditional",
+          Details: [chatReferenceDetail("SourceArn", `${spec.ruleLogicalId}.Arn`, "Always")],
+        },
+      },
+      {
+        ResourceChange: {
+          Action: "Modify",
+          LogicalResourceId: spec.ruleLogicalId,
+          PhysicalResourceId: spec.ruleName,
+          ResourceType: "AWS::Events::Rule",
+          Replacement: "False",
+          Details: [chatReferenceDetail("Targets", `${spec.functionLogicalId}.Arn`, "Never")],
+        },
+      },
+      {
+        ResourceChange: {
+          Action: "Modify",
+          LogicalResourceId: spec.functionLogicalId,
+          PhysicalResourceId: spec.functionName,
+          ResourceType: "AWS::Lambda::Function",
+          Replacement: "False",
+          Details: [chatReferenceDetail("Code", `${spec.functionLogicalId}.Code`, "Never")],
+        },
+      },
+    ]);
+  }
+
+  function chatScheduleOptions(templateText: string, patch: Record<string, unknown> = {}) {
+    return {
+      mode: "update" as const,
+      environment: "demo",
+      chatScheduleEvidence: chatScheduleEvidence(templateText, [chatDispatchPermission, chatIdlePermission], patch),
+    };
+  }
+
+  it("allows the two chat schedule permissions only when the rule, function, template, and deployed policy all match", () => {
+    const templateText = chatScheduleTemplate([chatDispatchPermission, chatIdlePermission]);
+    const realTemplate = readFileSync(path.join(root, "infra/contact-api/template.yaml"), "utf8");
+    expect(findUnsafeChanges(chatScheduleChanges(), chatScheduleOptions(templateText))).toEqual([]);
+    expect(findUnsafeChanges(chatScheduleChanges(), chatScheduleOptions(realTemplate))).toEqual([]);
+  });
+
+  it("rejects an unrelated conditional permission and an unrelated logical ID", () => {
+    const templateText = chatScheduleTemplate([chatDispatchPermission, chatIdlePermission]);
+    const options = chatScheduleOptions(templateText);
+    const otherPermission = findUnsafeChanges(
+      [
+        ...chatScheduleChanges(),
+        {
+          ResourceChange: {
+            Action: "Modify",
+            LogicalResourceId: "ContactRetryFunctionRetrySchedulePermission",
+            ResourceType: "AWS::Lambda::Permission",
+            Replacement: "Conditional",
+            Details: [chatReferenceDetail("SourceArn", "ContactRetryFunctionRetrySchedule.Arn", "Always")],
+          },
+        },
+      ],
+      options,
+    );
+    expect(otherPermission.map((finding) => finding.logicalId)).toEqual([
+      "ContactRetryFunctionRetrySchedulePermission",
+    ]);
+    const otherResource = findUnsafeChanges(
+      [
+        ...chatScheduleChanges(),
+        {
+          ResourceChange: {
+            Action: "Modify",
+            LogicalResourceId: "ContactFunction",
+            ResourceType: "AWS::Lambda::Function",
+            Replacement: "Conditional",
+          },
+        },
+      ],
+      options,
+    );
+    expect(otherResource.map((finding) => finding.logicalId)).toEqual(["ContactFunction"]);
+    expect(otherResource[0]?.reasons).toContain("replacement");
+    expect(otherResource[0]?.reasons).not.toContain("chat schedule permission exception was not proven");
+  });
+
+  it("rejects replacement of either chat permission and any extra permission property", () => {
+    const templateText = chatScheduleTemplate([chatDispatchPermission, chatIdlePermission]);
+    const options = chatScheduleOptions(templateText);
+    const replaced = chatScheduleChanges();
+    const permission = replaced[0]?.ResourceChange;
+    if (!permission) throw new Error("missing permission change");
+    permission.Replacement = "True";
+    const trueReplacement = findUnsafeChanges(replaced, options);
+    expect(trueReplacement.some((finding) => finding.logicalId === chatDispatchPermission.logicalId)).toBe(true);
+    expect(trueReplacement.find((finding) => finding.logicalId === chatDispatchPermission.logicalId)?.reasons).toContain("replacement");
+
+    const extraProperty = chatScheduleChanges();
+    extraProperty[0]?.ResourceChange.Details?.push(
+      chatReferenceDetail("Principal", "AdminApiRole.Arn", "Always"),
+    );
+    const findings = findUnsafeChanges(extraProperty, options);
+    expect(findings.map((finding) => finding.logicalId)).toContain(chatDispatchPermission.logicalId);
+    expect(findings.find((finding) => finding.logicalId === chatDispatchPermission.logicalId)?.reasons).toContain(
+      "chat schedule permission exception was not proven",
+    );
+  });
+
+  it("rejects a changed schedule name, target, or replacement", () => {
+    const templateText = chatScheduleTemplate([chatDispatchPermission, chatIdlePermission]);
+    const options = chatScheduleOptions(templateText);
+    const renamed = findUnsafeChanges(
+      chatScheduleChanges(),
+      chatScheduleOptions(templateText.replace(
+        "Name: occasionfun-co-uk-chat-dispatch",
+        "Name: occasionfun-co-uk-chat-dispatch-renamed",
+      )),
+    );
+    expect(renamed.map((finding) => finding.logicalId)).toContain(chatDispatchPermission.logicalId);
+
+    const retargeted = chatScheduleChanges();
+    const schedule = retargeted.find((change) => change.ResourceChange.LogicalResourceId === chatDispatchPermission.ruleLogicalId);
+    if (!schedule) throw new Error("missing schedule change");
+    schedule.ResourceChange.Details = [chatReferenceDetail("Targets", "SomeOtherFunction.Arn", "Never")];
+    expect(findUnsafeChanges(retargeted, options).map((finding) => finding.logicalId)).toContain(
+      chatDispatchPermission.logicalId,
+    );
+
+    const replacedSchedule = chatScheduleChanges();
+    const rule = replacedSchedule.find((change) => change.ResourceChange.LogicalResourceId === chatIdlePermission.ruleLogicalId);
+    if (!rule) throw new Error("missing idle schedule");
+    rule.ResourceChange.Replacement = "True";
+    expect(findUnsafeChanges(replacedSchedule, options).map((finding) => finding.logicalId)).toEqual(
+      expect.arrayContaining([chatIdlePermission.ruleLogicalId, chatIdlePermission.logicalId]),
+    );
+  });
+
+  it("rejects a replaced function, a changed policy condition, a missing policy, and the wrong account or region", () => {
+    const templateText = chatScheduleTemplate([chatDispatchPermission, chatIdlePermission]);
+    const replacedFunction = chatScheduleChanges();
+    const fn = replacedFunction.find((change) => change.ResourceChange.LogicalResourceId === chatDispatchPermission.functionLogicalId);
+    if (!fn) throw new Error("missing function change");
+    fn.ResourceChange.Replacement = "True";
+    fn.ResourceChange.Details = [chatReferenceDetail("FunctionName", chatDispatchPermission.functionLogicalId, "Always")];
+    expect(findUnsafeChanges(replacedFunction, chatScheduleOptions(templateText)).map((finding) => finding.logicalId)).toEqual(
+      expect.arrayContaining([chatDispatchPermission.functionLogicalId, chatDispatchPermission.logicalId]),
+    );
+
+    const changedCondition = chatScheduleEvidence(templateText);
+    changedCondition.policies[chatDispatchPermission.functionName] = chatPolicy(
+      chatDispatchPermission,
+      "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-chat-other",
+    );
+    expect(findUnsafeChanges(chatScheduleChanges(), {
+      mode: "update",
+      environment: "demo",
+      chatScheduleEvidence: changedCondition,
+    }).map((finding) => finding.logicalId)).toContain(chatDispatchPermission.logicalId);
+
+    const wrongStatement = chatScheduleEvidence(templateText);
+    wrongStatement.policies[chatIdlePermission.functionName] = chatPolicy(
+      chatIdlePermission,
+      chatIdlePermission.sourceArn,
+      "different-statement-id",
+    );
+    expect(findUnsafeChanges(chatScheduleChanges(), {
+      mode: "update",
+      environment: "demo",
+      chatScheduleEvidence: wrongStatement,
+    }).map((finding) => finding.logicalId)).toContain(chatIdlePermission.logicalId);
+
+    const missingPolicy = chatScheduleEvidence(templateText);
+    delete missingPolicy.policies[chatDispatchPermission.functionName];
+    expect(findUnsafeChanges(chatScheduleChanges(), {
+      mode: "update",
+      environment: "demo",
+      chatScheduleEvidence: missingPolicy,
+    }).map((finding) => finding.logicalId)).toContain(chatDispatchPermission.logicalId);
+
+    for (const patch of [{ accountId: "000000000000" }, { region: "us-east-1" }]) {
+      const findings = findUnsafeChanges(chatScheduleChanges(), chatScheduleOptions(templateText, patch));
+      expect(findings.map((finding) => finding.logicalId)).toEqual([
+        chatDispatchPermission.logicalId,
+        chatIdlePermission.logicalId,
+      ]);
+    }
+  });
+
+  it("still rejects page-view and analytics collector replacement, and leaves the API Gateway delete deny unchanged", () => {
+    const templateText = chatScheduleTemplate([chatDispatchPermission, chatIdlePermission]);
+    const findings = findUnsafeChanges(
+      [
+        ...chatScheduleChanges(),
+        {
+          ResourceChange: {
+            Action: "Modify",
+            LogicalResourceId: "PageViewsTable",
+            ResourceType: "AWS::DynamoDB::Table",
+            Replacement: "Conditional",
+          },
+        },
+        {
+          ResourceChange: {
+            Action: "Modify",
+            LogicalResourceId: "AnalyticsIngestFunction",
+            ResourceType: "AWS::Lambda::Function",
+            Replacement: "True",
+          },
+        },
+      ],
+      chatScheduleOptions(templateText),
+    );
+    expect(findings.map((finding) => finding.logicalId)).toEqual([
+      "PageViewsTable",
+      "AnalyticsIngestFunction",
+    ]);
+    expect(findings.every((finding) => finding.reasons.includes("replacement"))).toBe(true);
+
+    const executionPolicy = JSON.parse(readFileSync(
+      path.join(root, "infra/iam/occasionfun-cloudformation-demo-execution-policy.json"),
+      "utf8",
+    )) as { Statement: Array<{ Effect?: string; Action?: string; Resource?: string[] }> };
+    expect(executionPolicy.Statement).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        Effect: "Deny",
+        Action: "apigateway:DELETE",
+        Resource: [
+          "arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj",
+          "arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj/*",
+        ],
+      }),
+    ]));
+    expect(readFileSync(path.join(root, "scripts/assert-safe-change-set.mjs"), "utf8")).not.toContain("apigateway:DELETE");
+  });
+
   it("allows exact demo chatbot additions and still rejects replacement", () => {
     expect(new Set(CHAT_UPDATE_ADDITIONS).size).toBe(CHAT_UPDATE_ADDITIONS.length);
     for (const id of CHAT_UPDATE_ADDITIONS) {
