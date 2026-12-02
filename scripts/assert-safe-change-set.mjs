@@ -497,7 +497,51 @@ export function loadChatScheduleEvidence() {
  * A create change set may add resources and still may not remove or replace them.
  * SAM's "No changes to deploy" message never reaches this checker.
  */
-export function findUnsafeChanges(changes, { mode, environment = "", analyticsDeployment = "disabled", chatScheduleEvidence } = {}) {
+
+/**
+ * @typedef {Object} ChatSchedulePolicyEvidence
+ * @property {string} [Policy]
+ */
+
+/**
+ * @typedef {Object} ChatScheduleRuleEvidence
+ * @property {string} [Name]
+ * @property {string} [Arn]
+ * @property {string} [EventBusName]
+ */
+
+/**
+ * Deployed evidence for the two chat schedule permission exceptions.
+ * @typedef {Object} ChatScheduleEvidence
+ * @property {string} [accountId]
+ * @property {string} [region]
+ * @property {string} [templateText]
+ * @property {Record<string, ChatSchedulePolicyEvidence | null | undefined>} [policies]
+ * @property {Record<string, ChatScheduleRuleEvidence | null | undefined>} [rules]
+ */
+
+/**
+ * Every property accepted by findUnsafeChanges.
+ * mode is optional because the default options object supplies no mode.
+ * The recognized mode values are "create" and "update".
+ * @typedef {Object} UnsafeChangeOptions
+ * @property {string} [mode]
+ * @property {string} [environment]
+ * @property {string} [analyticsDeployment]
+ * @property {ChatScheduleEvidence} [chatScheduleEvidence]
+ */
+
+/**
+ * @param {readonly object[]} changes
+ * @param {UnsafeChangeOptions} [options]
+ */
+export function findUnsafeChanges(changes, options = {}) {
+  const {
+    mode,
+    environment = "",
+    analyticsDeployment = "disabled",
+    chatScheduleEvidence,
+  } = options;
   const allowedAdditions = new Set(adminAdditions);
   if (analyticsAdditionsAllowed(environment, analyticsDeployment)) {
     for (const logicalId of analyticsAdditions) allowedAdditions.add(logicalId);
