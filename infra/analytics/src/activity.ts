@@ -7,12 +7,19 @@
 import { aggregateReport, type PageViewFact, type VisitorDayFact } from "@/lib/analytics/report";
 import { REPORTING_TIME_ZONE, validateReportRange } from "@/lib/analytics/dates";
 import {
+  ACTION_VALUES,
   BROWSER_VALUES,
   DEVICE_VALUES,
+  EVENT_TYPES,
+  OS_VALUES,
   SOURCE_VALUES,
   allowedPagePaths,
+  normaliseIdentifier,
+  type AnalyticsAction,
+  type AnalyticsEventType,
   type BrowserCategory,
   type DeviceCategory,
+  type OsCategory,
   type TrafficSource,
 } from "@/lib/analytics/event-core";
 import { visitorNeedsProfile } from "@/lib/analytics/visitor";
@@ -23,7 +30,7 @@ export const ACTIVITY_PAGE_MAX = 50;
 export const ACTIVITY_READ_CAP = 2_000;
 
 const REQUEST_ID = /^[A-Za-z0-9_=-]{1,128}$/;
-const QUERY_KEYS = new Set(["start", "end", "limit", "offset", "path", "source"]);
+const QUERY_KEYS = new Set(["start", "end", "limit", "offset", "path", "source", "device", "browser"]);
 const ROUTES = new Set(["GET /analytics/visitors", "GET /analytics/page-views"]);
 
 export type ActivityEvent = {
@@ -68,6 +75,10 @@ type ListedView = {
   deviceCategory: DeviceCategory;
   browserCategory: BrowserCategory;
   visitorId: string;
+  kind: AnalyticsEventType;
+  activeMs: number;
+  action: AnalyticsAction | "";
+  osCategory: OsCategory | "";
 };
 
 type ListedVisitor = {
@@ -162,6 +173,14 @@ export async function handleActivity(event: ActivityEvent, dependencies: Activit
   if ((query.source ?? "") !== "" && !source) {
     return finish(400, { ok: false, error: "invalid_filter" }, "invalid_filter");
   }
+  const device = query.device === undefined || query.device === "" ? null : oneOf(query.device, DEVICE_VALUES);
+  if ((query.device ?? "") !== "" && !device) {
+    return finish(400, { ok: false, error: "invalid_filter" }, "invalid_filter");
+  }
+  const browser = query.browser === undefined || query.browser === "" ? null : oneOf(query.browser, BROWSER_VALUES);
+  if ((query.browser ?? "") !== "" && !browser) {
+    return finish(400, { ok: false, error: "invalid_filter" }, "invalid_filter");
+  }
 
   let loaded: LoadedActivity;
   try {
@@ -191,14 +210,16 @@ export async function handleActivity(event: ActivityEvent, dependencies: Activit
     });
   }
 
-  const rows = loaded.views.filter((row) => matchesView(row, path, source));
-  const page = rows.slice(offset, offset + limit);
+  const rows = loaded.views.filter((row) => matchesView(row, path, source, device, browser));
+  const pageRows = rows.filter((row) => row.kind === "page_view");
+  const page = pageRows.slice(offset, offset + limit);
   return finish(200, {
     ok: true,
     period,
-    summary: viewSummary(loaded, rows, dependencies.now(), range.start, range.end),
+    summary: viewSummary(loaded, pageRows, rows, dependencies.now(), range.start, range.end),
     items: page.map(publicView),
-    nextOffset: offset + page.length < rows.length ? offset + page.length : null,
+    journeys: publicJourneys(rows),
+    nextOffset: offset + page.length < pageRows.length ? offset + page.length : null,
   });
 }
 
@@ -248,6 +269,14 @@ function listedView(item: Record<string, unknown>, day: string, nowSeconds: numb
   const browserCategory = oneOf(typeof item.browserCategory === "string" ? item.browserCategory : undefined, BROWSER_VALUES);
   if (!source || !deviceCategory || !browserCategory) return null;
   if (item.referrerHost.length === 0 || item.referrerHost.length > 253 || /[\s/]/.test(item.referrerHost)) return null;
+  const kind = item.eventType === undefined ? "page_view" : oneOf(typeof item.eventType === "string" ? item.eventType : undefined, EVENT_TYPES);
+  if (!kind) return null;
+  const activeMs = readActiveMs(item.activeMs);
+  if (activeMs === null) return null;
+  const action = item.action === undefined ? "" : oneOf(typeof item.action === "string" ? item.action : undefined, ACTION_VALUES);
+  if (item.action !== undefined && !action) return null;
+  const osCategory = item.osCategory === undefined ? "" : oneOf(typeof item.osCategory === "string" ? item.osCategory : undefined, OS_VALUES);
+  if (item.osCategory !== undefined && !osCategory) return null;
   return {
     day,
     eventSort: item.eventSort,
@@ -257,8 +286,18 @@ function listedView(item: Record<string, unknown>, day: string, nowSeconds: numb
     referrerHost: item.referrerHost,
     deviceCategory,
     browserCategory,
-    visitorId: typeof item.visitorId === "string" ? item.visitorId : "",
+    visitorId: normaliseIdentifier(item.visitorId) ?? "",
+    kind,
+    activeMs: activeMs ?? 0,
+    action: action ?? "",
+    osCategory: osCategory ?? "",
   };
+}
+
+function readActiveMs(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 900_000) return null;
+  return value;
 }
 
 function listedVisitor(item: Record<string, unknown>, day: string, nowSeconds: number): ListedVisitor | null {
@@ -291,9 +330,17 @@ function listedVisitor(item: Record<string, unknown>, day: string, nowSeconds: n
   };
 }
 
-function matchesView(row: ListedView, path: string | null, source: TrafficSource | null): boolean {
+function matchesView(
+  row: ListedView,
+  path: string | null,
+  source: TrafficSource | null,
+  device: DeviceCategory | null,
+  browser: BrowserCategory | null,
+): boolean {
   if (path && row.pagePath !== path) return false;
   if (source && row.source !== source) return false;
+  if (device && row.deviceCategory !== device) return false;
+  if (browser && row.browserCategory !== browser) return false;
   return true;
 }
 
@@ -312,6 +359,50 @@ function publicView(row: ListedView): Record<string, string> {
     deviceCategory: row.deviceCategory,
     browserCategory: row.browserCategory,
   };
+}
+
+function publicJourneys(rows: readonly ListedView[]): Array<Record<string, unknown>> {
+  const groups = new Map<string, ListedView[]>();
+  for (const row of rows) {
+    if (!row.visitorId) continue;
+    const group = groups.get(row.visitorId);
+    if (group) group.push(row);
+    else groups.set(row.visitorId, [row]);
+  }
+  return [...groups.values()]
+    .sort((left, right) => {
+      const lastLeft = left[left.length - 1]?.occurredAt ?? "";
+      const lastRight = right[right.length - 1]?.occurredAt ?? "";
+      return lastLeft < lastRight ? 1 : lastLeft > lastRight ? -1 : 0;
+    })
+    .slice(0, 20)
+    .map((events, index) => {
+      const ordered = [...events].sort((left, right) => (left.occurredAt < right.occurredAt ? -1 : 1));
+      const first = ordered[0];
+      const last = ordered[ordered.length - 1];
+      const pageViews = ordered.filter((event) => event.kind === "page_view");
+      const sample = pageViews[0] ?? first;
+      return {
+        reference: `Journey ${index + 1}`,
+        firstSeenAt: first?.occurredAt ?? "",
+        lastSeenAt: last?.occurredAt ?? "",
+        source: sample?.source ?? "direct",
+        deviceCategory: sample?.deviceCategory ?? "other",
+        browserCategory: sample?.browserCategory ?? "other",
+        osCategory: sample?.osCategory || "Not collected",
+        pageViews: pageViews.length,
+        activeMs: ordered.reduce((sum, event) => (event.kind === "engagement" ? sum + event.activeMs : sum), 0),
+        country: "Not collected",
+        lead: "Not available",
+        events: ordered.slice(0, 30).map((event) => ({
+          occurredAt: event.occurredAt,
+          pagePath: event.pagePath,
+          kind: event.kind,
+          ...(event.kind === "engagement" ? { activeMs: event.activeMs } : {}),
+          ...(event.action ? { action: event.action } : {}),
+        })),
+      };
+    });
 }
 
 function publicVisitor(row: ListedVisitor): Record<string, string> {
@@ -353,18 +444,32 @@ async function visitorSummary(
 
 function viewSummary(
   loaded: LoadedActivity,
+  pageRows: readonly ListedView[],
   rows: readonly ListedView[],
   now: Date,
   start: string,
   end: string,
 ): Record<string, unknown> {
-  if (loaded.truncated) return { pageViews: null, mostViewedPage: null, truncated: true };
-  const report = summarise(start, end, now, rows, [], emptyProfiles());
-  if (report.status !== "ok") return { pageViews: null, mostViewedPage: null, truncated: true };
+  if (loaded.truncated) {
+    return { pageViews: null, mostViewedPage: null, truncated: true, activeMs: null, interactions: null, operatingSystems: null };
+  }
+  const report = summarise(start, end, now, pageRows, [], emptyProfiles());
+  if (report.status !== "ok") {
+    return { pageViews: null, mostViewedPage: null, truncated: true, activeMs: null, interactions: null, operatingSystems: null };
+  }
   const top = report.paths.find((item) => item.count > 0) ?? null;
   const sources = emptySources();
-  for (const row of rows) sources[row.source] += 1;
-  const pages = pageBreakdown(rows);
+  for (const row of pageRows) sources[row.source] += 1;
+  const pages = pageBreakdown(pageRows);
+  const interactions: Partial<Record<AnalyticsAction, number>> = {};
+  let activeMs = 0;
+  for (const row of rows) {
+    if (row.kind === "engagement") activeMs += row.activeMs;
+    if (row.kind === "interaction" && row.action) {
+      interactions[row.action] = (interactions[row.action] ?? 0) + 1;
+    }
+  }
+  const operatingSystems = operatingSystemCounts(pageRows);
   return {
     pageViews: report.pageViews,
     mostViewedPage: top ? { path: top.name, count: top.count } : null,
@@ -374,7 +479,20 @@ function viewSummary(
     devices: report.devices,
     pages: pages.pages,
     otherPageViews: pages.otherPageViews,
+    activeMs,
+    interactions,
+    operatingSystems,
   };
+}
+
+function operatingSystemCounts(rows: readonly ListedView[]): Record<OsCategory, number> | null {
+  const known = rows.filter((row) => row.osCategory);
+  if (known.length === 0) return null;
+  const counts = Object.fromEntries(OS_VALUES.map((item) => [item, 0])) as Record<OsCategory, number>;
+  for (const row of known) {
+    if (row.osCategory) counts[row.osCategory] += 1;
+  }
+  return counts;
 }
 
 function emptySources(): Record<TrafficSource, number> {

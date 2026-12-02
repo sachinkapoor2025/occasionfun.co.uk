@@ -3,7 +3,9 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { validateEvent } from "../src/lib/analytics/event";
+import { visibleElapsed } from "../src/lib/analytics/engagement";
 import {
+  PENDING_ENGAGEMENT_KEY,
   PENDING_PAGE_VIEW_KEY,
   createPageCollector,
   type PageCollector,
@@ -147,6 +149,7 @@ describe("consent-aware page views", () => {
       "utmContent",
       "deviceCategory",
       "browserCategory",
+      "osCategory",
       "consent",
     ];
     expect(Object.keys(body).every((key) => allowed.includes(key))).toBe(true);
@@ -319,5 +322,29 @@ describe("consent-aware page views", () => {
     expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBeNull();
     await collector.sync();
     expect(calls).toHaveLength(1);
+  });
+
+  it("does not turn a hidden or sleeping gap into active time", () => {
+    expect(visibleElapsed(10_000)).toBe(10_000);
+    expect(visibleElapsed(60_000)).toBe(15_000);
+    expect(visibleElapsed(0)).toBe(0);
+    expect(visibleElapsed(-5)).toBe(0);
+  });
+
+  it("tracks a named action without form values and clears it on withdrawal", async () => {
+    grant();
+    const { collector, calls } = collectorFor({});
+    await collector.sync();
+    await collector.track("contact_form_submitted");
+    const action = JSON.parse(calls[1] ?? "{}") as Record<string, unknown>;
+    expect(action.eventType).toBe("interaction");
+    expect(action.action).toBe("contact_form_submitted");
+    expect(JSON.stringify(action)).not.toContain("person@example.com");
+    expect(JSON.stringify(action)).not.toContain("password");
+    expect(withdrawAnalytics(NOW).ok).toBe(true);
+    await collector.track("contact_click");
+    expect(calls).toHaveLength(2);
+    expect(sessionStorage.getItem(PENDING_ENGAGEMENT_KEY)).toBeNull();
+    expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBeNull();
   });
 });

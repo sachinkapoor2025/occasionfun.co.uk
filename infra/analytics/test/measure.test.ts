@@ -11,6 +11,12 @@ import { COUNTER_UPDATE_EXPRESSION, type CounterUpdate, type TrafficUpdate } fro
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NOW = new Date("2026-11-24T12:00:00.000Z");
 const SOURCE_IP = "203.0.113.50";
+const CONSENT = {
+  version: 1,
+  value: "all",
+  categories: { essential: true, analytics: true },
+  updatedAt: "2026-11-24T11:00:00.000Z",
+};
 const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 UniqueAgentToken";
 const REFERER = "https://www.google.co.uk/search?q=UniqueQueryToken&utm_source=google";
 
@@ -24,9 +30,13 @@ function memoryUpdates(): TrafficUpdate & { calls: CounterUpdate[] } {
   };
 }
 
-function event(body: unknown, extra: Partial<MeasureEvent> = {}): MeasureEvent {
+function event(body: unknown, extra: Partial<MeasureEvent> = {}, includeConsent = true): MeasureEvent {
+  const payload =
+    includeConsent && body && typeof body === "object" && !Array.isArray(body)
+      ? { ...body, consent: CONSENT }
+      : body;
   return {
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
     headers: {
       referer: REFERER,
       "user-agent": USER_AGENT,
@@ -139,7 +149,7 @@ describe("aggregate measurement handler", () => {
     const deps = dependencies();
     await handleMeasure(event({ pagePath: "/", landing: true }), deps);
     const expected = acceptAggregateMeasurement(
-      { pagePath: "/", landing: true },
+      { pagePath: "/", landing: true, consent: CONSENT },
       { country: "FR", source: "search", deviceCategory: "desktop", browserCategory: "chrome", now: NOW },
     );
     expect(expected.ok).toBe(true);
@@ -169,6 +179,16 @@ describe("aggregate measurement handler", () => {
     expect(deps.dynamo.calls[0]?.Key.statKey.startsWith("pv#")).toBe(true);
     expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":pagePath"]).toBe("/about");
     expect(JSON.stringify(deps.dynamo.calls)).not.toContain("vs#");
+  });
+
+  it("does not increment a counter when analytics consent is missing", async () => {
+    const deps = dependencies();
+    const response = await handleMeasure(event({ pagePath: "/", landing: true }, {}, false), deps);
+    expect(response.statusCode).toBe(400);
+    expect(parsed(response)).toEqual({ code: "rejected", retry: false, reason: "invalid_consent" });
+    expect(deps.dynamo.calls).toHaveLength(0);
+    expect(JSON.stringify(deps.logs)).not.toContain(SOURCE_IP);
+    expect(JSON.stringify(deps.dynamo.calls)).not.toContain(SOURCE_IP);
   });
 
   it("makes no DynamoDB call when measurement is disabled", async () => {

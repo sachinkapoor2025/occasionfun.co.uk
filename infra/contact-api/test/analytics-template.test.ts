@@ -93,6 +93,13 @@ describe("demo analytics infrastructure", () => {
     ]) {
       expect(pages).toContain(`- ${attribute}`);
     }
+    const projection = pages.slice(pages.indexOf("NonKeyAttributes:"), pages.indexOf("PointInTimeRecoverySpecification:"));
+    expect(projection).not.toContain("visitorId");
+    expect(projection).not.toContain("eventType");
+    expect(projection).not.toContain("activeMs");
+    expect(projection).not.toContain("action");
+    expect(projection).not.toContain("osCategory");
+    expect(pages.match(/IndexName:/g)).toEqual(["IndexName:"]);
   });
 
   it("keeps ingestion separate, least privilege, and limited to the public collect route", () => {
@@ -104,10 +111,8 @@ describe("demo analytics infrastructure", () => {
     expect(fn).toContain("MemorySize: 256");
     expect(fn).toContain("Timeout: 10");
     expect(fn).toContain("- arm64");
-    expect(fn).toContain(
-      "CodeUri: s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448",
-    );
-    expect(fn).not.toContain("CodeUri: analytics-dist/");
+    expect(fn).toContain("CodeUri: analytics-dist/");
+    expect(fn).not.toContain("s3://");
     expect(fn).toContain("Handler: handler.handler");
     expect(fn).not.toContain("CodeUri: dist/");
     expect(fn).not.toContain("CodeUri: admin-dist/");
@@ -233,12 +238,19 @@ describe("demo analytics infrastructure", () => {
     expect(template).toContain("\n          /analytics/page-views:");
     expect(block(template, "AnalyticsActivityFunction")).toContain("analytics-activity-dist/");
     expect(block(template, "AnalyticsActivityFunction")).toContain("Handler: activity.handler");
-    expect(block(template, "AnalyticsActivityRole")).toContain("dynamodb:Query");
-    expect(block(template, "AnalyticsActivityRole")).toContain("dynamodb:BatchGetItem");
-    expect(block(template, "AnalyticsActivityRole")).not.toContain("LeadsTable");
-    expect(block(template, "AnalyticsIngestFunction")).toContain(
-      "s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448",
-    );
+    const activityRole = block(template, "AnalyticsActivityRole");
+    expect(activityRole).toContain("dynamodb:Query");
+    expect(activityRole).toContain("dynamodb:BatchGetItem");
+    const pageViewArn = "table/occasionfun-co-uk-demo-page-views";
+    expect(activityRole.split(pageViewArn).length - 1).toBe(2);
+    expect(activityRole).toContain(`${pageViewArn}/index/by-event-day`);
+    expect(activityRole).not.toContain("dynamodb:Scan");
+    expect(activityRole).not.toContain("dynamodb:PutItem");
+    expect(activityRole).not.toContain("dynamodb:UpdateItem");
+    expect(activityRole).not.toContain("dynamodb:DeleteItem");
+    expect(activityRole).not.toContain("LeadsTable");
+    expect(block(template, "AnalyticsIngestFunction")).toContain("CodeUri: analytics-dist/");
+    expect(block(template, "AnalyticsIngestFunction")).not.toContain("s3://");
     expect(block(template, "AnalyticsMeasureFunction")).toContain('AGGREGATE_MEASUREMENT_ENABLED: "false"');
   });
 

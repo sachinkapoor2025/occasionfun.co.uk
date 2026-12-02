@@ -43,6 +43,7 @@ function detail(): ConversationDetail {
   return {
     ...summary(),
     outboxStatus: "chat-outbox-published",
+    enquiry: null,
     messages: [
       {
         messageId: "m1",
@@ -95,6 +96,35 @@ describe("chatbot conversations board", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Ada Example" }));
     expect(await screen.findByText("We need a stall for a school fair.")).toBeVisible();
     expect(screen.getByText(/Outbox published/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Enquiry" })).toBeVisible();
+    expect(screen.getByText("Services Not provided")).toBeVisible();
+  });
+
+  it("shows the structured enquiry separately from the transcript", async () => {
+    fetchConversations.mockResolvedValue({ status: "ok", items: [summary()], cursor: null });
+    fetchConversation.mockResolvedValue({
+      status: "ok",
+      conversation: {
+        ...detail(),
+        companyName: null,
+        enquiry: {
+          selectedServices: [{ slug: "cloud-aws-devops", title: "Cloud, AWS and DevOps" }],
+          customRequirement: null,
+          requirementDescription: "Move the agreed environments.",
+          followUps: [{ serviceSlug: "cloud-aws-devops", question: "Which environments?", answer: "" }],
+          enquiryStatus: "submitted",
+          submittedAt: "2026-12-01T09:10:00.000Z",
+        },
+      },
+    });
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: "Ada Example" }));
+    expect(await screen.findByText(/Cloud, AWS and DevOps \(Cloud, Infrastructure and DevOps\)/)).toBeVisible();
+    expect(screen.getByText(/Move the agreed environments\./)).toBeVisible();
+    expect(screen.getByText(/Which environments\? Not provided/)).toBeVisible();
+    expect(screen.getByText("Company Not provided")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Conversation" })).toBeVisible();
+    expect(screen.getByText("We need a stall for a school fair.")).toBeVisible();
   });
 
   it("requests the next page with the returned cursor", async () => {

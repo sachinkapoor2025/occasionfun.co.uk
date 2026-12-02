@@ -387,6 +387,11 @@ describe("cookie and privacy notices", () => {
     expect(screen.getByText("occasionfun-cookie-consent")).toBeVisible();
     expect(screen.getByText("occasionfun-analytics-visitor-id")).toBeVisible();
     expect(screen.getByText("occasionfun-analytics-withdrawal-blocked")).toBeVisible();
+    expect(screen.getByText("occasionfun-analytics-pending-page-view")).toBeVisible();
+    expect(screen.getByText("occasionfun-analytics-pending-engagement")).toBeVisible();
+    expect(screen.getByText("occasionfun-enquiry-chat")).toBeVisible();
+    expect(screen.getByText("occasionfun-enquiry-chat-transcript")).toBeVisible();
+    expect(screen.getAllByText(/legal review/i).length).toBeGreaterThan(0);
   });
 
   it("does not claim that the contact service stores an IP address for rate limiting", () => {

@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { company } from "@/config/company";
 import { services } from "@/content/services";
-import { ButtonLink } from "./Button";
+import { TrackedButtonLink } from "./TrackedLink";
 
 export function SupplierInfoPanel() {
   const serviceCategories = services.map((s) => s.shortTitle).join("; ");
@@ -67,9 +67,9 @@ export function SupplierInfoPanel() {
             through the enquiry form—documents are not disclosed automatically.
           </p>
         </div>
-        <ButtonLink href="/contact?enquiryType=Public-sector%20procurement">
+        <TrackedButtonLink href="/contact?enquiryType=Public-sector%20procurement" action="service_cta">
           Request supplier information
-        </ButtonLink>
+        </TrackedButtonLink>
       </div>
 
       <dl className="mt-8 divide-y divide-slate-200 border-t border-slate-200">

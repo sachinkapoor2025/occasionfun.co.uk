@@ -470,6 +470,7 @@ describe("chat notification boundaries", () => {
     expect(production).not.toContain("/chat/checkpoint");
     expect(production).not.toContain("/chat/complete");
     expect(production).not.toContain("/chat/status");
+    expect(production).not.toContain("/chat/interpret");
     expect(production).not.toContain("CHATBOT_ENABLED");
     expect(production).not.toContain("ChatIdleFunction");
     expect(production).not.toContain("ChatDispatchFunction");
@@ -478,5 +479,44 @@ describe("chat notification boundaries", () => {
     expect(template).toContain("CHATBOT_ENABLED: \"true\"");
     expect(template).toContain("Path: /chat/start");
     expect(template).toContain("Path: /contact");
+  });
+});
+
+describe("demo chat interpretation route", () => {
+  function chatRoute(name: string): string {
+    const routes = template.slice(template.indexOf("# BEGIN DEMO CHAT ROUTES"), template.indexOf("# END DEMO CHAT ROUTES"));
+    const start = routes.indexOf(`        ${name}:`);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const rest = routes.slice(start);
+    const next = rest.slice(1).search(/\n        [A-Za-z]/);
+    return next === -1 ? rest : rest.slice(0, next + 1);
+  }
+
+  it("declares POST /chat/interpret on the Contact HTTP API without an authorizer", () => {
+    const routes = template.slice(template.indexOf("  ContactFunction:"), template.indexOf("  ContactRetryFunction:"));
+    expect(routes).toContain("# BEGIN DEMO CHAT ROUTES");
+    const interpret = chatRoute("PostChatInterpret");
+    expect(interpret).toContain("Type: HttpApi");
+    expect(interpret).toContain("ApiId: !Ref ContactHttpApi");
+    expect(interpret).toContain("Path: /chat/interpret");
+    expect(interpret).toContain("Method: POST");
+    expect(interpret).not.toMatch(/Authorizer|Auth:/);
+    const existing = [
+      ["PostChatStart", "/chat/start", "POST"],
+      ["PostChatVisitorMessage", "/chat/message", "POST"],
+      ["PostChatCheckpoint", "/chat/checkpoint", "POST"],
+      ["PostChatComplete", "/chat/complete", "POST"],
+      ["GetChatStatus", "/chat/status", "GET"],
+    ] as const;
+    for (const [name, pathName, method] of existing) {
+      const block = chatRoute(name);
+      expect(block).toContain("Type: HttpApi");
+      expect(block).toContain("ApiId: !Ref ContactHttpApi");
+      expect(block).toContain(`Path: ${pathName}`);
+      expect(block).toContain(`Method: ${method}`);
+      expect(block).not.toMatch(/Authorizer|Auth:/);
+      expect(block).not.toContain("/chat/interpret");
+    }
+    expect(renderContactTemplate(template, "prod")).not.toContain("/chat/interpret");
   });
 });

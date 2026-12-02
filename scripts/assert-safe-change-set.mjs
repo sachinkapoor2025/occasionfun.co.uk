@@ -111,6 +111,8 @@ export const MARKETING_UPDATE_ADDITIONS = [
  * The visitor message event is PostChatVisitorMessage so its permission is not
  * the obsolete ContactFunctionPostChatMessagePermission name.
  * SAM names each HttpApi permission as {FunctionLogicalId}{EventLogicalId}Permission.
+ * PostChatInterpret follows that rule. It is an invoke permission for the
+ * existing Contact Lambda, not a new role policy.
  */
 export const CHAT_UPDATE_ADDITIONS = [
   "ChatIdleLogGroup",
@@ -134,6 +136,7 @@ export const CHAT_UPDATE_ADDITIONS = [
   "ContactFunctionPostChatCheckpointPermission",
   "ContactFunctionPostChatCompletePermission",
   "ContactFunctionGetChatStatusPermission",
+  "ContactFunctionPostChatInterpretPermission",
 ];
 
 const adminAdditions = new Set(ADMIN_UPDATE_ADDITIONS);
@@ -240,7 +243,10 @@ export function findUnsafeChanges(changes, { mode, environment = "", analyticsDe
       reasons.push("replacement");
     }
     if (logicalId === "AnalyticsIngestFunction" && action === "Modify") {
-      reasons.push("existing analytics collector would be modified");
+      const codeUpdate = environment === "demo" && replacement !== "True" && replacement !== "Conditional";
+      if (!codeUpdate) {
+        reasons.push("analytics collector update must be a non-replacing demo code change");
+      }
     }
     if (mode === "update" && action === "Add") {
       if (protectedIds.has(logicalId)) {

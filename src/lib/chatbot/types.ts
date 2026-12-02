@@ -23,6 +23,15 @@ export const MAX_CHAT_ITEM_BYTES = 350_000;
 
 export type ClosureReason = "INACTIVITY" | "MANUAL";
 
+export type ChatEnquiry = {
+  selectedServices: Array<{ slug: string; title: string }>;
+  customRequirement: string | null;
+  requirementDescription: string;
+  followUps: Array<{ serviceSlug: string | null; question: string; answer: string }>;
+  enquiryStatus: "submitted";
+  submittedAt: string;
+};
+
 export type ChatMessage = {
   messageId: string;
   role: "visitor" | "assistant";
@@ -58,6 +67,8 @@ export type ChatRecord = {
   sendingOwner?: string;
   messages: ChatMessage[];
   visitorMessageCount: number;
+  /** Present only after the visitor submits the guided enquiry. */
+  enquiry?: ChatEnquiry;
 };
 
 export type PublicEmailStatus = "NONE" | "PENDING" | "SENDING" | "SENT" | "FAILED";

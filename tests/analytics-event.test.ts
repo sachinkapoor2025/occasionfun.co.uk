@@ -192,4 +192,30 @@ describe("event validation", () => {
     const expiredAt = "2026-08-01T12:00:00.000Z";
     expect(newGuardRejection(expiredAt, expiresAt(expiredAt), NOW)).toBe("event_stale");
   });
+
+  it("accepts bounded engagement and named actions, and rejects form contents", () => {
+    const engagement = validateEvent(body({ eventType: "engagement", activeMs: 15000 }), NOW);
+    expect(engagement.ok).toBe(true);
+    if (engagement.ok) {
+      expect(engagement.event.eventType).toBe("engagement");
+      expect(engagement.event.activeMs).toBe(15000);
+      expect(engagement.event.expiresAt).toBe(Math.floor(Date.parse("2026-11-24T11:00:00.000Z") / 1000) + 90 * 86400);
+    }
+    const action = validateEvent(body({ eventType: "interaction", action: "contact_form_submitted" }), NOW);
+    expect(action.ok).toBe(true);
+    expect(validateEvent(body({ eventType: "engagement", activeMs: 60_000_000 }), NOW)).toEqual({
+      ok: false,
+      reason: "invalid_event",
+    });
+    expect(validateEvent(body({ eventType: "click" }), NOW)).toEqual({ ok: false, reason: "invalid_event" });
+    expect(validateEvent(body({ eventType: "page_view", action: "contact_click" }), NOW)).toEqual({
+      ok: false,
+      reason: "invalid_event",
+    });
+    expect(validateEvent(body({ message: "hello@example.com" }), NOW)).toEqual({
+      ok: false,
+      reason: "forbidden_field",
+    });
+    expect(validateEvent(body({ password: "secret" }), NOW)).toEqual({ ok: false, reason: "forbidden_field" });
+  });
 });

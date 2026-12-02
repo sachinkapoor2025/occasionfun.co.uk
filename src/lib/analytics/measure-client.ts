@@ -1,8 +1,9 @@
 /**
  * Identifier-free aggregate measurement for the public site.
- * The body is only { pagePath, landing }. Country, source, device, and
- * browser stay on the server. This client does not read consent and does
- * not use the individual collector's queue.
+ * The body is pagePath, landing, and the current analytics consent record.
+ * Country, source, device, and browser stay on the server. The consent
+ * record is not an identifier. This client does not send unless analytics
+ * consent is currently granted, and it does not use the collector queue.
  *
  * Retries are intentionally absent. The aggregate writer has no event id:
  * each accepted body adds one to the counter. Sending a navigation again
@@ -13,6 +14,7 @@
  * counted.
  */
 
+import { CONSENT_STORAGE_KEY, isAnalyticsConsentGranted, parseConsent, type ConsentRecord } from "@/lib/consent";
 import { normalisePagePath } from "./event-core";
 
 /** Tab-level marker. The stored value is the constant "1", never an identifier. */
@@ -20,7 +22,7 @@ export const AGGREGATE_LANDING_FLAG_KEY = "occasionfun-aggregate-landing";
 
 const LANDING_FLAG_VALUE = "1";
 
-export type MeasureResult = "inactive" | "skipped" | "sent" | "failed";
+export type MeasureResult = "inactive" | "blocked" | "skipped" | "sent" | "failed";
 
 export type MeasureClientOptions = {
   endpoint: string | undefined;
@@ -33,8 +35,17 @@ export type MeasureClient = {
   record: () => Promise<MeasureResult>;
 };
 
-export function measureBody(pagePath: string, landing: boolean): string {
-  return JSON.stringify({ pagePath, landing });
+export function measureBody(pagePath: string, landing: boolean, consent: ConsentRecord): string {
+  return JSON.stringify({
+    pagePath,
+    landing,
+    consent: {
+      version: consent.version,
+      value: consent.value,
+      categories: { essential: true, analytics: true },
+      updatedAt: consent.updatedAt,
+    },
+  });
 }
 
 /**
@@ -69,6 +80,18 @@ export function createMeasureClient(options: MeasureClientOptions): MeasureClien
       return "skipped";
     }
 
+    if (!isAnalyticsConsentGranted()) {
+      lastPath = null;
+      clearLanding(options.getStorage ?? defaultStorage);
+      return "blocked";
+    }
+    const consent = readMeasureConsent();
+    if (!consent) {
+      lastPath = null;
+      clearLanding(options.getStorage ?? defaultStorage);
+      return "blocked";
+    }
+
     const pagePath = normalisePagePath(pathname);
     if (!pagePath || lastPath === pagePath) return "skipped";
 
@@ -78,8 +101,13 @@ export function createMeasureClient(options: MeasureClientOptions): MeasureClien
     // Claim this path before the request so another render of the same
     // navigation cannot send a second body.
     lastPath = pagePath;
+    if (!isAnalyticsConsentGranted()) {
+      lastPath = null;
+      clearLanding(options.getStorage ?? defaultStorage);
+      return "blocked";
+    }
     try {
-      const response = await options.fetchMeasure(endpoint, measureBody(pagePath, landing));
+      const response = await options.fetchMeasure(endpoint, measureBody(pagePath, landing, consent));
       if (response.status >= 200 && response.status < 300) return "sent";
       return "failed";
     } catch {
@@ -101,6 +129,24 @@ export function createMeasureClient(options: MeasureClientOptions): MeasureClien
 
 function defaultStorage(): Storage {
   return window.sessionStorage;
+}
+
+function clearLanding(readStorage: () => Storage): void {
+  try {
+    readStorage().removeItem(AGGREGATE_LANDING_FLAG_KEY);
+  } catch {
+    // Withdrawal already blocks the next request.
+  }
+}
+
+function readMeasureConsent(): ConsentRecord | null {
+  try {
+    const parsed = parseConsent(window.localStorage.getItem(CONSENT_STORAGE_KEY));
+    if (!parsed.ok || parsed.record.value !== "all" || parsed.record.categories.analytics !== true) return null;
+    return parsed.record;
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -16,6 +16,7 @@ import {
   chatKey,
   publicConversationStatus,
   publicEmailStatus,
+  type ChatEnquiry,
   type ChatMessage,
   type ClosureReason,
   type PublicEmailStatus,
@@ -57,6 +58,7 @@ export type ConversationSummary = {
 export type ConversationDetail = ConversationSummary & {
   messages: ChatMessage[];
   outboxStatus: OutboxStatus | null;
+  enquiry: ChatEnquiry | null;
 };
 
 export type ConversationQuery = {
@@ -312,7 +314,43 @@ function readDetail(item: Record<string, unknown> | undefined): (ConversationDet
     ...summary.summary,
     messages: record.messages,
     outboxStatus: null,
+    enquiry: readEnquiry(item?.enquiry),
     closureGeneration: record.closureGeneration,
+  };
+}
+
+function readEnquiry(value: unknown): ChatEnquiry | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  if (record.enquiryStatus !== "submitted" || typeof record.submittedAt !== "string") return null;
+  if (typeof record.requirementDescription !== "string" || record.requirementDescription.length > 2_000) return null;
+  if (record.customRequirement !== null && typeof record.customRequirement !== "string") return null;
+  if (!Array.isArray(record.selectedServices) || record.selectedServices.length > 8) return null;
+  if (!Array.isArray(record.followUps) || record.followUps.length > 6) return null;
+  const selectedServices: ChatEnquiry["selectedServices"] = [];
+  for (const service of record.selectedServices) {
+    if (!service || typeof service !== "object") return null;
+    const row = service as Record<string, unknown>;
+    if (typeof row.slug !== "string" || !/^[a-z0-9-]{3,64}$/.test(row.slug) || typeof row.title !== "string" || row.title.length > 160) {
+      return null;
+    }
+    selectedServices.push({ slug: row.slug, title: row.title });
+  }
+  const followUps: ChatEnquiry["followUps"] = [];
+  for (const item of record.followUps) {
+    if (!item || typeof item !== "object") return null;
+    const row = item as Record<string, unknown>;
+    if (row.serviceSlug !== null && typeof row.serviceSlug !== "string") return null;
+    if (typeof row.question !== "string" || typeof row.answer !== "string") return null;
+    followUps.push({ serviceSlug: row.serviceSlug, question: row.question, answer: row.answer });
+  }
+  return {
+    selectedServices,
+    customRequirement: typeof record.customRequirement === "string" && record.customRequirement.trim() ? record.customRequirement : null,
+    requirementDescription: record.requirementDescription,
+    followUps,
+    enquiryStatus: "submitted",
+    submittedAt: record.submittedAt,
   };
 }
 

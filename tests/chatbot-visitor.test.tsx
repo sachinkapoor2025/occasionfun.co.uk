@@ -8,7 +8,6 @@ import { EnquiryChat } from "../src/components/chat/EnquiryChat";
 import { GREETING } from "../src/lib/chatbot/copy";
 import { CHAT_SESSION_KEY } from "../src/lib/chatbot/endpoint";
 import { TRANSCRIPT_STORAGE_KEY } from "../src/lib/chatbot/local-transcript";
-import { INITIAL_CHOICES } from "../src/lib/chatbot/prompts";
 import { resetSessionCache } from "../src/lib/chatbot/session";
 
 const CONVERSATION_ID = "11111111-1111-4111-8111-111111111111";
@@ -78,7 +77,7 @@ async function startChat() {
 }
 
 describe("visitor chat", () => {
-  it("shows the four choices, then contextual replies, and keeps free text available", async () => {
+  it("opens the guided enquiry and keeps free text available", async () => {
     installFetch((body) =>
       jsonResponse(200, {
         conversation: active([
@@ -89,12 +88,11 @@ describe("visitor chat", () => {
       }),
     );
     await startChat();
-    for (const choice of INITIAL_CHOICES) {
-      expect(screen.getByRole("button", { name: choice.label })).toBeInTheDocument();
-    }
+    expect(screen.getByRole("button", { name: "Choose services" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Explore our services" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Message")).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Explore our services" }));
-    expect(await screen.findByRole("button", { name: "Software and application development" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Choose services" }));
+    expect(screen.getByRole("checkbox", { name: /Software development/ })).toBeInTheDocument();
     expect(screen.getByLabelText("Message")).toBeEnabled();
     expect(screen.getByRole("dialog").textContent).not.toContain(TOKEN);
     expect(screen.getByRole("dialog").textContent).not.toContain(CONVERSATION_ID);
@@ -109,7 +107,8 @@ describe("visitor chat", () => {
         }),
     );
     await startChat();
-    fireEvent.click(screen.getByRole("button", { name: "Explore our services" }));
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "What services do you provide?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     const bubble = (await screen.findByText("What services do you provide?")).closest("article");
     expect(bubble).toHaveTextContent("Syncing");
     expect(bubble).not.toHaveTextContent("Saved");
@@ -258,7 +257,7 @@ describe("visitor chat", () => {
       throw new Error("denied");
     });
     await startChat();
-    expect(screen.getByRole("button", { name: "Explore our services" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose services" })).toBeInTheDocument();
   });
 
   it("continues chatting when end chat is cancelled", async () => {

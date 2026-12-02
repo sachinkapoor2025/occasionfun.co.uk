@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
+import { bindAnalyticsActions } from "@/lib/analytics/actions";
 import { createPageCollector } from "@/lib/analytics/collector";
 import { isAnalyticsConsentGranted, subscribeConsent } from "@/lib/consent";
 
@@ -33,19 +34,28 @@ export function AnalyticsCollector() {
   const pathname = usePathname();
 
   useEffect(() => {
-    if (!isAnalyticsConsentGranted()) {
-      collector.abandon();
-      return;
-    }
-    void collector.sync();
-  }, [pathname]);
-
-  useEffect(() => {
-    return subscribeConsent(() => {
-      if (!isAnalyticsConsentGranted()) collector.abandon();
-      else void collector.sync();
+    bindAnalyticsActions((action) => {
+      void collector.track(action);
     });
-  }, []);
+    let stopEngagement = () => undefined as void;
+    const start = () => {
+      stopEngagement();
+      if (!isAnalyticsConsentGranted()) {
+        collector.abandon();
+        stopEngagement = () => undefined;
+        return;
+      }
+      stopEngagement = collector.watchEngagement();
+      void collector.sync();
+    };
+    start();
+    const unsubscribe = subscribeConsent(start);
+    return () => {
+      stopEngagement();
+      unsubscribe();
+      bindAnalyticsActions(null);
+    };
+  }, [pathname]);
 
   return null;
 }

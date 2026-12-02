@@ -1,7 +1,9 @@
 /**
  * Demo aggregate measurement. Disabled unless AGGREGATE_MEASUREMENT_ENABLED
- * is the string "true". The JSON body may contain only pagePath and landing.
- * Country, source, device, and browser are derived here and are not returned.
+ * is the string "true". The body is checked by the shared measurement
+ * contract, which discards any analytics grant after checking it. A browser
+ * country is rejected. Country is derived from the request address and is
+ * not returned, stored as an address, or written to the log.
  */
 
 import { acceptAggregateMeasurement } from "@/lib/analytics/aggregate";

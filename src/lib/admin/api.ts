@@ -1,4 +1,4 @@
-import { BROWSER_VALUES, DEVICE_VALUES, SOURCE_VALUES } from "@/lib/analytics/event-core";
+import { ACTION_VALUES, BROWSER_VALUES, DEVICE_VALUES, EVENT_TYPES, OS_VALUES, SOURCE_VALUES } from "@/lib/analytics/event-core";
 import { REPORTING_TIME_ZONE } from "@/lib/analytics/dates";
 
 export type AdminHealth =
@@ -182,9 +182,19 @@ export type ConversationMessage = {
   sequence: number;
 };
 
+export type ConversationEnquiry = {
+  selectedServices: Array<{ slug: string; title: string }>;
+  customRequirement: string | null;
+  requirementDescription: string;
+  followUps: Array<{ serviceSlug: string | null; question: string; answer: string }>;
+  enquiryStatus: "submitted";
+  submittedAt: string;
+};
+
 export type ConversationDetail = ConversationSummary & {
   messages: ConversationMessage[];
   outboxStatus: "chat-outbox-pending" | "chat-outbox-publishing" | "chat-outbox-published" | null;
+  enquiry?: ConversationEnquiry | null;
 };
 
 export type ConversationList =
@@ -296,7 +306,44 @@ function readConversationDetail(value: unknown): ConversationDetail | null {
   ) {
     return null;
   }
-  return { ...summary, messages, outboxStatus: outbox };
+  return { ...summary, messages, outboxStatus: outbox, enquiry: readConversationEnquiry((value as { enquiry?: unknown }).enquiry) };
+}
+
+function readConversationEnquiry(value: unknown): ConversationEnquiry | null {
+  if (value === undefined || value === null) return null;
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  if (record.enquiryStatus !== "submitted" || typeof record.submittedAt !== "string") return null;
+  if (typeof record.requirementDescription !== "string") return null;
+  if (record.customRequirement !== null && typeof record.customRequirement !== "string") return null;
+  if (!Array.isArray(record.selectedServices) || !Array.isArray(record.followUps)) return null;
+  const selectedServices: ConversationEnquiry["selectedServices"] = [];
+  for (const service of record.selectedServices) {
+    if (!service || typeof service !== "object") return null;
+    const row = service as Record<string, unknown>;
+    if (typeof row.slug !== "string" || typeof row.title !== "string") return null;
+    selectedServices.push({ slug: row.slug, title: row.title });
+  }
+  const followUps: ConversationEnquiry["followUps"] = [];
+  for (const item of record.followUps) {
+    if (!item || typeof item !== "object") return null;
+    const row = item as Record<string, unknown>;
+    if (row.serviceSlug !== null && typeof row.serviceSlug !== "string") return null;
+    if (typeof row.question !== "string" || typeof row.answer !== "string") return null;
+    followUps.push({
+      serviceSlug: row.serviceSlug,
+      question: row.question,
+      answer: row.answer,
+    });
+  }
+  return {
+    selectedServices,
+    customRequirement: typeof record.customRequirement === "string" ? record.customRequirement : null,
+    requirementDescription: record.requirementDescription,
+    followUps,
+    enquiryStatus: "submitted",
+    submittedAt: record.submittedAt,
+  };
 }
 
 export async function fetchEnquiry(accessToken: string, id: string): Promise<EnquiryResult> {
@@ -683,6 +730,29 @@ export type VisitorActivity = {
   nextOffset: number | null;
 };
 
+export type JourneyEvent = {
+  occurredAt: string;
+  pagePath: string;
+  kind: (typeof EVENT_TYPES)[number];
+  activeMs?: number;
+  action?: (typeof ACTION_VALUES)[number];
+};
+
+export type VisitorJourney = {
+  reference: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  source: (typeof SOURCE_VALUES)[number];
+  deviceCategory: (typeof DEVICE_VALUES)[number];
+  browserCategory: (typeof BROWSER_VALUES)[number];
+  osCategory: string;
+  pageViews: number;
+  activeMs: number;
+  country: "Not collected";
+  lead: "Not available";
+  events: JourneyEvent[];
+};
+
 export type PageViewActivity = {
   period: { start: string; end: string; timeZone: typeof REPORTING_TIME_ZONE };
   summary: {
@@ -694,8 +764,12 @@ export type PageViewActivity = {
     devices?: Record<(typeof DEVICE_VALUES)[number], number>;
     pages?: PageViewStat[];
     otherPageViews?: number;
+    activeMs?: number | null;
+    interactions?: Partial<Record<(typeof ACTION_VALUES)[number], number>> | null;
+    operatingSystems?: Record<(typeof OS_VALUES)[number], number> | null;
   };
   items: PageViewRow[];
+  journeys?: VisitorJourney[];
   nextOffset: number | null;
 };
 
@@ -715,6 +789,8 @@ export type ActivityFilter = {
   offset?: number;
   path?: string;
   source?: string;
+  device?: string;
+  browser?: string;
 };
 
 export async function fetchVisitorActivity(
@@ -775,6 +851,8 @@ function activityQuery(filter: ActivityFilter): Record<string, string> {
   if (filter.offset !== undefined && filter.offset > 0) query.offset = String(filter.offset);
   if (filter.path) query.path = filter.path;
   if (filter.source) query.source = filter.source;
+  if (filter.device) query.device = filter.device;
+  if (filter.browser) query.browser = filter.browser;
   return query;
 }
 
@@ -842,6 +920,12 @@ function readPageViewActivity(body: unknown): PageViewActivity | null {
   }
   const nextOffset = readOffset(record.nextOffset);
   if (nextOffset === undefined) return null;
+  const activeMs = counts.activeMs === undefined ? undefined : nullableCount(counts.activeMs);
+  const interactions = readInteractions(counts.interactions);
+  const operatingSystems = readOperatingSystems(counts.operatingSystems);
+  const journeys = readJourneys(record.journeys);
+  if (activeMs === undefined && counts.activeMs !== undefined) return null;
+  if (interactions === undefined || operatingSystems === undefined || journeys === undefined) return null;
   return {
     period,
     summary: {
@@ -853,10 +937,132 @@ function readPageViewActivity(body: unknown): PageViewActivity | null {
       ...(devices ? { devices } : {}),
       ...(pages ? { pages } : {}),
       ...(otherPageViews !== null ? { otherPageViews } : {}),
+      ...(counts.activeMs !== undefined ? { activeMs } : {}),
+      ...(counts.interactions !== undefined ? { interactions } : {}),
+      ...(counts.operatingSystems !== undefined ? { operatingSystems } : {}),
     },
     items,
+    ...(record.journeys !== undefined ? { journeys: journeys ?? [] } : {}),
     nextOffset,
   };
+}
+
+function readInteractions(
+  value: unknown,
+): Partial<Record<(typeof ACTION_VALUES)[number], number>> | null | undefined {
+  if (value === undefined) return null;
+  if (value === null) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value) || exposesHiddenField(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const interactions: Partial<Record<(typeof ACTION_VALUES)[number], number>> = {};
+  for (const [key, count] of Object.entries(record)) {
+    const action = ACTION_VALUES.find((item) => item === key);
+    const parsed = countValue(count);
+    if (!action || parsed === null) return undefined;
+    interactions[action] = parsed;
+  }
+  return interactions;
+}
+
+function readOperatingSystems(value: unknown): Record<(typeof OS_VALUES)[number], number> | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value) || exposesHiddenField(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const counts = Object.fromEntries(OS_VALUES.map((item) => [item, 0])) as Record<(typeof OS_VALUES)[number], number>;
+  for (const [key, count] of Object.entries(record)) {
+    const name = OS_VALUES.find((item) => item === key);
+    const parsed = countValue(count);
+    if (!name || parsed === null) return undefined;
+    counts[name] = parsed;
+  }
+  return counts;
+}
+
+function readJourneys(value: unknown): VisitorJourney[] | null | undefined {
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || value.length > 20) return undefined;
+  const journeys: VisitorJourney[] = [];
+  for (const item of value) {
+    const journey = readJourney(item);
+    if (!journey) return undefined;
+    journeys.push(journey);
+  }
+  return journeys;
+}
+
+function readJourney(value: unknown): VisitorJourney | null {
+  if (!value || typeof value !== "object" || exposesHiddenDeep(value)) return null;
+  const record = value as Record<string, unknown>;
+  const pageViews = countValue(record.pageViews);
+  const activeMs = countValue(record.activeMs);
+  if (
+    typeof record.reference !== "string" ||
+    !/^Journey \d{1,2}$/.test(record.reference) ||
+    typeof record.firstSeenAt !== "string" ||
+    !TIMESTAMP.test(record.firstSeenAt) ||
+    typeof record.lastSeenAt !== "string" ||
+    !TIMESTAMP.test(record.lastSeenAt) ||
+    typeof record.osCategory !== "string" ||
+    record.osCategory.length > 40 ||
+    record.country !== "Not collected" ||
+    record.lead !== "Not available" ||
+    pageViews === null ||
+    activeMs === null ||
+    !SOURCE_VALUES.includes(record.source as (typeof SOURCE_VALUES)[number]) ||
+    !DEVICE_VALUES.includes(record.deviceCategory as (typeof DEVICE_VALUES)[number]) ||
+    !BROWSER_VALUES.includes(record.browserCategory as (typeof BROWSER_VALUES)[number]) ||
+    !Array.isArray(record.events) ||
+    record.events.length > 30
+  ) {
+    return null;
+  }
+  const events: JourneyEvent[] = [];
+  for (const item of record.events) {
+    const event = readJourneyEvent(item);
+    if (!event) return null;
+    events.push(event);
+  }
+  return {
+    reference: record.reference,
+    firstSeenAt: record.firstSeenAt,
+    lastSeenAt: record.lastSeenAt,
+    source: record.source as VisitorJourney["source"],
+    deviceCategory: record.deviceCategory as VisitorJourney["deviceCategory"],
+    browserCategory: record.browserCategory as VisitorJourney["browserCategory"],
+    osCategory: record.osCategory,
+    pageViews,
+    activeMs,
+    country: "Not collected",
+    lead: "Not available",
+    events,
+  };
+}
+
+function readJourneyEvent(value: unknown): JourneyEvent | null {
+  if (!value || typeof value !== "object" || exposesHiddenDeep(value)) return null;
+  const record = value as Record<string, unknown>;
+  const kind = EVENT_TYPES.find((item) => item === record.kind);
+  if (!kind || typeof record.occurredAt !== "string" || !TIMESTAMP.test(record.occurredAt)) return null;
+  if (typeof record.pagePath !== "string" || record.pagePath.length === 0 || record.pagePath.length > 120) return null;
+  const event: JourneyEvent = { occurredAt: record.occurredAt, pagePath: record.pagePath, kind };
+  if (record.activeMs !== undefined) {
+    const activeMs = countValue(record.activeMs);
+    if (activeMs === null || activeMs > 900_000) return null;
+    event.activeMs = activeMs;
+  }
+  if (record.action !== undefined) {
+    const action = ACTION_VALUES.find((item) => item === record.action);
+    if (!action) return null;
+    event.action = action;
+  }
+  return event;
+}
+
+function exposesHiddenDeep(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (exposesHiddenField(value as object)) return true;
+  const entries = Array.isArray(value) ? value : Object.values(value);
+  return entries.some((item) => exposesHiddenDeep(item));
 }
 
 function readVisitorDaily(value: unknown): VisitorDailyCount[] | null | undefined {

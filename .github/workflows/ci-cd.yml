@@ -148,6 +148,13 @@ jobs:
             echo "Marketing mail artifact does not match the staged mail bundle."
             exit 1
           fi
+          test -f infra/contact-api/analytics-dist/handler.js
+          test -f infra/contact-api/.aws-sam/build/AnalyticsIngestFunction/handler.js
+          if ! cmp -s infra/contact-api/analytics-dist/handler.js infra/contact-api/.aws-sam/build/AnalyticsIngestFunction/handler.js; then
+            echo "Analytics ingest artifact does not match the staged analytics bundle."
+            exit 1
+          fi
+          node scripts/assert-analytics-ingest-bundle.mjs --bundle infra/contact-api/.aws-sam/build/AnalyticsIngestFunction/handler.js
 
       - name: SAM validate retained demo permission template
         working-directory: infra/contact-api
@@ -321,9 +328,15 @@ jobs:
           fi
           test -f analytics-measure-dist/measure.js
           test -f .aws-sam/build/AnalyticsMeasureFunction/measure.js
-          grep -F "s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448" .aws-sam/build/template.yaml
-          if [ -e .aws-sam/build/AnalyticsIngestFunction ]; then
-            echo "SAM rebuilt the existing analytics collector."
+          test -f analytics-dist/handler.js
+          test -f .aws-sam/build/AnalyticsIngestFunction/handler.js
+          if ! cmp -s analytics-dist/handler.js .aws-sam/build/AnalyticsIngestFunction/handler.js; then
+            echo "Analytics ingest artifact does not match the staged analytics bundle."
+            exit 1
+          fi
+          node ../../scripts/assert-analytics-ingest-bundle.mjs --bundle .aws-sam/build/AnalyticsIngestFunction/handler.js
+          if grep -F "s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448" .aws-sam/build/template.yaml; then
+            echo "Demo package still pins the retired analytics collector object."
             exit 1
           fi
           if cmp -s dist/handler.js admin-dist/handler.js; then

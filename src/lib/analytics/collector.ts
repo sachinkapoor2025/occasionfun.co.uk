@@ -12,12 +12,15 @@ import {
   parseConsent,
   type ConsentRecord,
 } from "@/lib/consent";
-import type {
-  BrowserCategory,
-  DeviceCategory,
-  EventDraft,
-  TrafficSource,
+import {
+  MAX_ACTIVE_MS,
+  type AnalyticsAction,
+  type BrowserCategory,
+  type DeviceCategory,
+  type EventDraft,
+  type TrafficSource,
 } from "@/lib/analytics/event-core";
+import { ENGAGEMENT_HEARTBEAT_MS, visibleElapsed } from "@/lib/analytics/engagement";
 
 type EventCore = typeof import("@/lib/analytics/event-core");
 
@@ -29,6 +32,7 @@ function loadEventCore(): Promise<EventCore> {
 }
 
 export const PENDING_PAGE_VIEW_KEY = "occasionfun-analytics-pending-page-view";
+export const PENDING_ENGAGEMENT_KEY = "occasionfun-analytics-pending-engagement";
 
 const UTM_PATTERN = /^[A-Za-z0-9_-]{1,40}$/;
 const UUID_PATTERN =
@@ -67,6 +71,8 @@ export type PageCollectorOptions = {
 export type PageCollector = {
   sync: () => Promise<void>;
   abandon: () => void;
+  track: (action: AnalyticsAction) => Promise<void>;
+  watchEngagement: () => () => void;
 };
 
 export function classifyCollectResponse(status: number, body: string): Exclude<CollectDisposition, "dropped"> {
@@ -121,6 +127,8 @@ export function createPageCollector(options: PageCollectorOptions): PageCollecto
   let generation = 0;
   let abortController: AbortController | null = null;
   let chain: Promise<void> = Promise.resolve();
+  let visibleAt: number | null = null;
+  let accrued = 0;
 
   function dropTracking(): void {
     generation += 1;
@@ -128,11 +136,23 @@ export function createPageCollector(options: PageCollectorOptions): PageCollecto
     abortController = null;
     pendingOwned = false;
     lastPath = null;
+    visibleAt = null;
+    accrued = 0;
     try {
       window.sessionStorage.removeItem(PENDING_PAGE_VIEW_KEY);
+      window.sessionStorage.removeItem(PENDING_ENGAGEMENT_KEY);
     } catch {
       // Consent is already off. A stuck payload is not sent again.
     }
+  }
+
+  function enqueue(task: () => Promise<void>): Promise<void> {
+    const run = chain.then(task, task);
+    chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   function clearPending(session: Storage): void {
@@ -213,19 +233,138 @@ export function createPageCollector(options: PageCollectorOptions): PageCollecto
     clearPending(stores.session);
   }
 
+  function accrue(nowMs: number): void {
+    if (visibleAt === null) return;
+    accrued += visibleElapsed(nowMs - visibleAt);
+    visibleAt = nowMs;
+    if (accrued > MAX_ACTIVE_MS) accrued = MAX_ACTIVE_MS;
+  }
+
+  function noteVisibility(state: "visible" | "hidden", nowMs: number): void {
+    if (!isAnalyticsConsentGranted()) {
+      visibleAt = null;
+      accrued = 0;
+      return;
+    }
+    if (state === "hidden") {
+      accrue(nowMs);
+      visibleAt = null;
+      return;
+    }
+    if (visibleAt === null) visibleAt = nowMs;
+  }
+
+  async function deliver(extra: { eventType: "engagement"; activeMs: number } | { eventType: "interaction"; action: AnalyticsAction }): Promise<void> {
+    const gen = generation;
+    if (!isAnalyticsConsentGranted()) return;
+    const endpoint = options.endpoint?.trim();
+    if (!endpoint) return;
+    const core = await loadEventCore();
+    if (gen !== generation || !isAnalyticsConsentGranted()) return;
+    let stores: { local: Storage; session: Storage };
+    let page: PageSnapshot;
+    try {
+      stores = { local: window.localStorage, session: window.sessionStorage };
+      page = options.getPage();
+    } catch {
+      return;
+    }
+    const path = core.normalisePagePath(page.pathname);
+    if (!path) return;
+    const pending = readEngagement(stores.session);
+    if (pending) {
+      const outcome = await send(endpoint, pending, gen);
+      if (gen !== generation || !isAnalyticsConsentGranted()) return;
+      if (outcome === "retry" || outcome === "dropped") return;
+      clearEngagement(stores.session);
+      return;
+    }
+    const raw = buildPayload(stores, page, path, options, core, lastPath !== null, extra);
+    if (!raw || gen !== generation || !isAnalyticsConsentGranted()) return;
+    if (!writeEngagement(stores.session, raw)) return;
+    const outcome = await send(endpoint, raw, gen);
+    if (gen !== generation || !isAnalyticsConsentGranted()) return;
+    if (outcome === "retry") return;
+    clearEngagement(stores.session);
+  }
+
+  async function flushEngagement(): Promise<void> {
+    accrue(options.now().getTime());
+    const activeMs = Math.min(accrued, MAX_ACTIVE_MS);
+    accrued = 0;
+    if (activeMs < 1000 || !isAnalyticsConsentGranted()) return;
+    await deliver({ eventType: "engagement", activeMs });
+  }
+
   return {
     sync() {
-      const run = chain.then(step);
-      chain = run.then(
-        () => undefined,
-        () => undefined,
-      );
-      return run;
+      return enqueue(step);
     },
     abandon() {
       dropTracking();
     },
+    track(action) {
+      if (!isAnalyticsConsentGranted()) return Promise.resolve();
+      return enqueue(() => deliver({ eventType: "interaction", action }));
+    },
+    watchEngagement() {
+      if (typeof document === "undefined") return () => undefined;
+      noteVisibility(document.visibilityState === "visible" ? "visible" : "hidden", options.now().getTime());
+      const onChange = () => {
+        const visible = document.visibilityState === "visible";
+        noteVisibility(visible ? "visible" : "hidden", options.now().getTime());
+        if (!visible) void enqueue(flushEngagement);
+      };
+      const onHide = () => {
+        noteVisibility("hidden", options.now().getTime());
+        void enqueue(flushEngagement);
+      };
+      document.addEventListener("visibilitychange", onChange);
+      window.addEventListener("pagehide", onHide);
+      const timer = window.setInterval(() => {
+        if (document.visibilityState !== "visible" || !isAnalyticsConsentGranted()) return;
+        void enqueue(flushEngagement);
+      }, ENGAGEMENT_HEARTBEAT_MS);
+      return () => {
+        document.removeEventListener("visibilitychange", onChange);
+        window.removeEventListener("pagehide", onHide);
+        window.clearInterval(timer);
+        if (!isAnalyticsConsentGranted()) {
+          visibleAt = null;
+          accrued = 0;
+          return;
+        }
+        noteVisibility("hidden", options.now().getTime());
+        void enqueue(flushEngagement);
+      };
+    },
   };
+}
+
+function readEngagement(session: Storage): string | null {
+  try {
+    const raw = session.getItem(PENDING_ENGAGEMENT_KEY);
+    return raw && raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeEngagement(session: Storage, raw: string): boolean {
+  try {
+    session.setItem(PENDING_ENGAGEMENT_KEY, raw);
+    return session.getItem(PENDING_ENGAGEMENT_KEY) === raw;
+  } catch {
+    return false;
+  }
+}
+
+function clearEngagement(session: Storage): void {
+  try {
+    session.removeItem(PENDING_ENGAGEMENT_KEY);
+  } catch {
+    // The same bytes stay pending and are sent once on the next flush.
+  }
 }
 
 function readPending(session: Storage): string | null {
@@ -317,6 +456,7 @@ function buildPayload(
   options: PageCollectorOptions,
   core: EventCore,
   followedInPage: boolean,
+  extra?: { eventType: "engagement"; activeMs: number } | { eventType: "interaction"; action: AnalyticsAction },
 ): string | null {
   const consent = readConsentRecord();
   if (!consent) return null;
@@ -339,6 +479,8 @@ function buildPayload(
     ...utm,
     deviceCategory: deviceCategoryFromUserAgent(page.userAgent),
     browserCategory: browserCategoryFromUserAgent(page.userAgent),
+    ...(extra?.eventType === "engagement" ? { eventType: extra.eventType, activeMs: extra.activeMs } : {}),
+    ...(extra?.eventType === "interaction" ? { eventType: extra.eventType, action: extra.action } : {}),
     consent: {
       version: consent.version,
       value: consent.value,
@@ -384,6 +526,10 @@ function canonicalPayload(
   if (event.utmContent) body.utmContent = event.utmContent;
   body.deviceCategory = event.deviceCategory;
   body.browserCategory = event.browserCategory;
+  if (event.osCategory) body.osCategory = event.osCategory;
+  if (event.eventType) body.eventType = event.eventType;
+  if (event.activeMs !== undefined) body.activeMs = event.activeMs;
+  if (event.action) body.action = event.action;
   body.consent = consent;
   return JSON.stringify(body);
 }

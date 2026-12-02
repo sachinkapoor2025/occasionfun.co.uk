@@ -15,6 +15,7 @@ import {
   type ChatMessage,
   type ChatRecord,
 } from "../../../src/lib/chatbot/types";
+import { readStoredEnquiry } from "../../../src/lib/chatbot/enquiry";
 import {
   CHAT_OUTBOX_PENDING,
   CHAT_OUTBOX_PUBLISHED,
@@ -143,6 +144,7 @@ function fromItem(item: Record<string, unknown> | undefined): ChatRecord | null 
   if (typeof item.conversationId !== "string" || typeof item.tokenHash !== "string") return null;
   if (typeof item.notificationStatus !== "string" || typeof item.notificationDueAt !== "string") return null;
   if (!Array.isArray(item.messages)) return null;
+  const enquiry = readStoredEnquiry(item.enquiry);
   return {
     conversationId: item.conversationId,
     tokenHash: item.tokenHash,
@@ -167,6 +169,7 @@ function fromItem(item: Record<string, unknown> | undefined): ChatRecord | null 
     ...(typeof item.sendingOwner === "string" ? { sendingOwner: item.sendingOwner } : {}),
     messages: item.messages as ChatMessage[],
     visitorMessageCount: Number(item.visitorMessageCount ?? 0),
+    ...(enquiry ? { enquiry } : {}),
   };
 }
 

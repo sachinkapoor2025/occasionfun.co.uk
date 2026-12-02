@@ -65,6 +65,26 @@ export function conversationDuration(record: Pick<ChatRecord, "createdAt" | "clo
   return parts.join(" ");
 }
 
+function enquiryLines(record: ChatRecord): string[] {
+  const enquiry = record.enquiry;
+  if (!enquiry) return ["Not provided"];
+  const services =
+    enquiry.selectedServices.length > 0
+      ? enquiry.selectedServices.map((service) => `${service.title} (${service.slug})`).join("; ")
+      : "Not provided";
+  const followUps =
+    enquiry.followUps.length > 0
+      ? enquiry.followUps.map((item) => `${item.question} ${item.answer.trim() || "Not provided"}`).join(" | ")
+      : "Not provided";
+  return [
+    `Services: ${services}`,
+    `Custom requirement: ${present(enquiry.customRequirement)}`,
+    `Description: ${present(enquiry.requirementDescription)}`,
+    `Follow-up answers: ${followUps}`,
+    `Submitted: ${displayTimestamp(enquiry.submittedAt)}`,
+  ];
+}
+
 function visitorRequirements(record: ChatRecord): string[] {
   return record.messages.filter((message) => message.role === "visitor").map((message) => message.content);
 }
@@ -92,6 +112,9 @@ export function transcriptText(record: ChatRecord): string {
     `Completed: ${displayTimestamp(record.closedAt)}`,
     `Duration: ${conversationDuration(record)}`,
     `Closure: ${closureLabel(record.closureReason)}`,
+    "",
+    "Structured enquiry",
+    ...enquiryLines(record),
     "",
     "Visitor requirements",
     ...(requirements.length > 0 ? requirements.map((content) => content) : ["Not provided"]),
@@ -198,6 +221,10 @@ export function transcriptHtml(record: ChatRecord): string {
     `</table>`,
     `</td></tr>`,
     `<tr><td style="padding:16px 28px 8px;font-family:Arial,sans-serif">`,
+    `<h2 style="margin:0 0 12px;font-size:18px;line-height:24px;color:#0b1f33">Structured enquiry</h2>`,
+    `<div style="padding:14px 16px;background:#f7f9fc;border:1px solid #e6ebf2;margin:0 0 16px">${enquiryLines(record)
+      .map((line) => `<p style="margin:0 0 8px;font-size:15px;line-height:22px;color:#0b1f33">${escapeHtml(line)}</p>`)
+      .join("")}</div>`,
     `<h2 style="margin:0 0 12px;font-size:18px;line-height:24px;color:#0b1f33">Visitor requirements</h2>`,
     `<div style="padding:14px 16px;background:#fff7e8;border:1px solid #f0d7a2">${requirementHtml}</div>`,
     `</td></tr>`,

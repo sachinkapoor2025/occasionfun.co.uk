@@ -260,6 +260,7 @@ describe("demo change safety", () => {
     "ContactFunctionPostChatCheckpointPermission",
     "ContactFunctionPostChatCompletePermission",
     "ContactFunctionGetChatStatusPermission",
+    "ContactFunctionPostChatInterpretPermission",
   ];
   const obsoleteRoutes = [
     "ContactFunctionPostChatCreatePermission",
@@ -308,7 +309,7 @@ describe("demo change safety", () => {
     expect(replaced[0]?.reasons).toContain("replacement");
   });
 
-  it("recognises the five approved route permissions", () => {
+  it("recognises the six approved route permissions", () => {
     for (const logicalId of approvedRoutes) expect(CHAT_UPDATE_ADDITIONS).toContain(logicalId);
     expect(findUnsafeChanges(additions(approvedRoutes), { mode: "update", environment: "demo" })).toEqual([]);
   });

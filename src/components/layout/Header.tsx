@@ -8,6 +8,7 @@ import {
   mainNavAfterCompany,
   mainNavBeforeCompany,
 } from "@/config/navigation";
+import { trackAnalyticsAction } from "@/lib/analytics/actions";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 
@@ -161,7 +162,7 @@ export function Header() {
 
         <div className="flex items-center gap-2">
           <div className="hidden sm:block">
-            <ButtonLink href="/contact" className="px-4 py-2.5">
+            <ButtonLink href="/contact" className="px-4 py-2.5" onClick={() => trackAnalyticsAction("contact_click")}>
               Discuss a project
             </ButtonLink>
           </div>

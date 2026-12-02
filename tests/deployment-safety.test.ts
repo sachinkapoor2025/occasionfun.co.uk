@@ -601,6 +601,39 @@ describe("change set safety", () => {
     })).not.toEqual([]);
   });
 
+  it("refuses replacement or deletion of the existing page-view table", () => {
+    for (const replacement of ["True", "Conditional"]) {
+      const findings = findUnsafeChanges(
+        [
+          {
+            ResourceChange: {
+              Action: "Modify",
+              LogicalResourceId: "PageViewsTable",
+              ResourceType: "AWS::DynamoDB::Table",
+              Replacement: replacement,
+            },
+          },
+        ],
+        { mode: "update", environment: "demo", analyticsDeployment: "enabled" },
+      );
+      expect(findings[0]?.reasons).toContain("replacement");
+    }
+    const removed = findUnsafeChanges(
+      [
+        {
+          ResourceChange: {
+            Action: "Remove",
+            LogicalResourceId: "PageViewsTable",
+            ResourceType: "AWS::DynamoDB::Table",
+            Replacement: "False",
+          },
+        },
+      ],
+      { mode: "update", environment: "demo", analyticsDeployment: "enabled" },
+    );
+    expect(removed[0]?.reasons).toContain("deletion");
+  });
+
   it("allows exact demo chatbot additions and still rejects replacement", () => {
     expect(new Set(CHAT_UPDATE_ADDITIONS).size).toBe(CHAT_UPDATE_ADDITIONS.length);
     for (const id of CHAT_UPDATE_ADDITIONS) {
@@ -652,8 +685,35 @@ describe("change set safety", () => {
       ],
       { mode: "update", environment: "demo", analyticsDeployment: "enabled" },
     );
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.reasons).toContain("existing analytics collector would be modified");
+    expect(findings).toEqual([]);
+    const replacement = findUnsafeChanges(
+      [
+        {
+          ResourceChange: {
+            Action: "Modify",
+            LogicalResourceId: "AnalyticsIngestFunction",
+            Replacement: "True",
+            ResourceType: "AWS::Lambda::Function",
+          },
+        },
+      ],
+      { mode: "update", environment: "demo", analyticsDeployment: "enabled" },
+    );
+    expect(replacement[0]?.reasons).toContain("analytics collector update must be a non-replacing demo code change");
+    const production = findUnsafeChanges(
+      [
+        {
+          ResourceChange: {
+            Action: "Modify",
+            LogicalResourceId: "AnalyticsIngestFunction",
+            Replacement: "False",
+            ResourceType: "AWS::Lambda::Function",
+          },
+        },
+      ],
+      { mode: "update", environment: "prod", analyticsDeployment: "enabled" },
+    );
+    expect(production[0]?.reasons).toContain("analytics collector update must be a non-replacing demo code change");
   });
 
   it("fails closed for a missing file, invalid JSON, a missing Changes array, and an empty array", () => {

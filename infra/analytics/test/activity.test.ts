@@ -4,6 +4,8 @@ import {
   ActivityStoreError,
   PAGE_VIEW_INDEX,
   VISITOR_DAY_INDEX,
+  mergePageViewDetails,
+  pageViewDetailBatchInput,
   pageViewQueryInput,
   profileBatchInput,
   visitorDayQueryInput,
@@ -139,6 +141,29 @@ describe("activity query shape", () => {
       ":start": bounds.start,
       ":end": bounds.endInclusive,
     });
+    expect(pages.ProjectionExpression).toContain("visitorId");
+    expect(pages.ProjectionExpression).not.toContain("eventType");
+    expect(pages.ProjectionExpression).not.toContain("activeMs");
+    expect(pages.ProjectionExpression).not.toContain("osCategory");
+    expect(pages.ProjectionExpression).not.toMatch(/\baction\b/);
+    const detail = pageViewDetailBatchInput("page-views", [
+      { visitorId: VISITOR, eventSort: `2026-11-24T10:00:00.000Z#${EVENT}` },
+    ]);
+    const request = detail.RequestItems?.["page-views"];
+    expect(request?.ProjectionExpression).toContain("eventType");
+    expect(request?.ProjectionExpression).toContain("#action");
+    expect(request?.ProjectionExpression).not.toContain("sessionId");
+    expect(request?.ProjectionExpression).not.toContain("eventId");
+    const sort = `2026-11-24T10:00:00.000Z#${EVENT}`;
+    const merged = mergePageViewDetails(
+      [viewItem({ eventSort: sort })],
+      [{ visitorId: VISITOR, eventSort: sort, eventType: "engagement", activeMs: 15000 }],
+    );
+    expect(merged[0]?.eventType).toBe("engagement");
+    expect(merged[0]?.activeMs).toBe(15000);
+    const historical = mergePageViewDetails([viewItem({ eventSort: sort })], []);
+    expect(historical[0]?.eventType).toBeUndefined();
+    expect(historical[0]?.visitorId).toBe(VISITOR);
     expect(JSON.stringify(pages)).not.toContain("Scan");
     expect(visitors.IndexName).toBe(VISITOR_DAY_INDEX);
     expect(visitors.KeyConditionExpression).toContain("#day = :day");
@@ -305,6 +330,89 @@ describe("admin activity routes", () => {
       memoryStore({ views: [viewItem()], truncated: true }),
     );
     expect(result.status).toBe(200);
-    expect(result.body.summary).toEqual({ pageViews: null, mostViewedPage: null, truncated: true });
+    expect(result.body.summary).toEqual({
+      pageViews: null,
+      mostViewedPage: null,
+      truncated: true,
+      activeMs: null,
+      interactions: null,
+      operatingSystems: null,
+    });
+  });
+
+  it("counts one visitor for duplicate page views and ignores a missing visitor id", async () => {
+    const second = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const store = memoryStore({
+      views: [
+        viewItem(),
+        viewItem({
+          eventSort: `2026-11-24T10:01:00.000Z#${second}`,
+          occurredAt: "2026-11-24T10:01:00.000Z",
+          eventId: second,
+        }),
+        viewItem({
+          eventSort: "2026-11-24T10:02:00.000Z#eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          occurredAt: "2026-11-24T10:02:00.000Z",
+          visitorId: "",
+          pagePath: "/about",
+        }),
+        viewItem({
+          eventSort: "2026-11-24T10:03:00.000Z#ffffffff-ffff-4fff-8fff-ffffffffffff",
+          occurredAt: "2026-11-24T10:03:00.000Z",
+          eventType: "engagement",
+          activeMs: 15000,
+          pagePath: "/contact",
+        }),
+      ],
+    });
+    const pages = await harness(adminEvent("GET /analytics/page-views", RANGE), store);
+    expect(pages.body.summary).toMatchObject({
+      pageViews: 3,
+      pages: [
+        { path: "/contact", pageViews: 2, visitors: 1 },
+        { path: "/about", pageViews: 1, visitors: 0 },
+      ],
+      activeMs: 15000,
+    });
+    expect(pages.body.items).toHaveLength(3);
+    const encoded = JSON.stringify(pages.body);
+    expect(encoded).not.toContain(VISITOR);
+    expect(encoded).not.toContain("visitorId");
+    expect(encoded).toContain("Journey 1");
+    expect(encoded).toContain("Not collected");
+    expect(encoded).toContain("Not available");
+  });
+
+  it("filters page views by device and keeps journey events in time order", async () => {
+    const later = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const action = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const store = memoryStore({
+      views: [
+        viewItem({
+          eventSort: `2026-11-24T10:05:00.000Z#${later}`,
+          occurredAt: "2026-11-24T10:05:00.000Z",
+          eventId: later,
+          deviceCategory: "mobile",
+        }),
+        viewItem(),
+        viewItem({
+          eventSort: `2026-11-24T10:02:00.000Z#${action}`,
+          occurredAt: "2026-11-24T10:02:00.000Z",
+          eventId: action,
+          eventType: "interaction",
+          action: "contact_click",
+        }),
+      ],
+    });
+    const filtered = await harness(adminEvent("GET /analytics/page-views", { ...RANGE, device: "desktop" }), store);
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.summary).toMatchObject({ pageViews: 1, interactions: { contact_click: 1 } });
+    const journeys = filtered.body.journeys as Array<{ events: { occurredAt: string }[] }>;
+    const events = journeys[0]?.events ?? [];
+    expect(events.map((event) => event.occurredAt)).toEqual([
+      "2026-11-24T10:00:00.000Z",
+      "2026-11-24T10:02:00.000Z",
+    ]);
+    expect(JSON.stringify(filtered.body)).not.toContain(VISITOR);
   });
 });

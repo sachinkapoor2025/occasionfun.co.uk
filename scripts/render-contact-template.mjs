@@ -251,6 +251,7 @@ function stripDemoAdmin(template) {
     "AnalyticsActivity",
     "occasionfun-co-uk-demo-analytics-activity",
     "analytics-activity-dist/",
+    "analytics-dist/",
     "DeployAdminActivity",
     "/analytics/visitors",
     "/analytics/page-views",

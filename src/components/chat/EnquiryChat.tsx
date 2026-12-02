@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useId, useRef, useState, useSyncExternalStore, type Ref } from "react";
+import { trackAnalyticsAction } from "@/lib/analytics/actions";
 import { MessageCircle } from "lucide-react";
 import { ASSISTANT_LABEL, GREETING } from "@/lib/chatbot/copy";
 import { chatbotApiBase } from "@/lib/chatbot/endpoint";
@@ -8,11 +9,14 @@ import {
   checkpointConversation,
   completeConversation,
   failureCopy,
+  interpretChatRequirement,
   readChatStatus,
   sendChatMessage,
   startConversation,
+  type EnquirySubmission,
   type PublicConversation,
 } from "@/lib/chatbot/api";
+import { EnquiryGuide } from "@/components/chat/EnquiryGuide";
 import {
   applyServerMessages,
   localVisitorMessage,
@@ -24,7 +28,6 @@ import {
   type PersistState,
   type TranscriptMessage,
 } from "@/lib/chatbot/local-transcript";
-import { quickRepliesFor } from "@/lib/chatbot/prompts";
 import { sessionSnapshot, subscribeToSession, writeSession } from "@/lib/chatbot/session";
 import { formatVisitorErrors, visitorDetailsSchema } from "@/lib/chatbot/visitor";
 
@@ -88,6 +91,7 @@ export function EnquiryChat() {
   const [remotePhase, setRemotePhase] = useState<Phase | null>(null);
   const [draft, setDraft] = useState("");
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [submittedEnquiry, setSubmittedEnquiry] = useState(false);
   const [ending, setEnding] = useState(false);
   const [endError, setEndError] = useState("");
   const [banner, setBanner] = useState("");
@@ -273,6 +277,7 @@ export function EnquiryChat() {
         return;
       }
       writeSession({ conversationId: result.conversationId, token: result.token });
+      trackAnalyticsAction("chatbot_started");
       updateTranscript((current) => remember(applyServerMessages(current, result.conversation.messages)));
       setRemotePhase("ready");
     } catch {
@@ -283,6 +288,7 @@ export function EnquiryChat() {
   async function sendMessage(text: string, clientMessageId = crypto.randomUUID()) {
     const trimmed = text.trim();
     if (!trimmed) return;
+    trackAnalyticsAction("chatbot_message");
     stickToLatest.current = true;
     if (!session || !base || phase !== "ready") {
       setBanner("This message is still here, but this conversation can no longer accept it.");
@@ -345,6 +351,8 @@ export function EnquiryChat() {
         return;
       }
       showCompleted(result.conversation);
+      setSubmittedEnquiry(false);
+      trackAnalyticsAction("chatbot_completed");
     } finally {
       endLock.current = false;
       setEnding(false);
@@ -352,7 +360,32 @@ export function EnquiryChat() {
     }
   }
 
-  const replies = quickRepliesFor(messages.filter((message) => message.role === "visitor").map((message) => message.content));
+  async function submitEnquiry(enquiry: EnquirySubmission) {
+    if (!session || !base || endLock.current || phase !== "ready") return;
+    endLock.current = true;
+    setEnding(true);
+    setEndError("");
+    try {
+      const result = await completeConversation(base, session, enquiry);
+      if (!result.ok) {
+        setEndError("The enquiry was not submitted. Your draft is still here.");
+        return;
+      }
+      setSubmittedEnquiry(true);
+      showCompleted(result.conversation);
+      trackAnalyticsAction("chatbot_completed");
+    } finally {
+      endLock.current = false;
+      setEnding(false);
+    }
+  }
+
+  async function interpretDescription(description: string) {
+    if (!session || !base) return null;
+    const result = await interpretChatRequirement(base, session, description);
+    return result.ok ? result.interpretation : null;
+  }
+
   const messageSyncing = messages.some((message) => message.persist === "syncing");
 
   return (
@@ -374,7 +407,7 @@ export function EnquiryChat() {
           role="dialog"
           aria-modal="false"
           aria-labelledby={titleId}
-          className="pointer-events-auto relative flex h-[min(36rem,calc(100dvh-8rem))] max-h-[calc(100dvh-8rem)] w-[min(24rem,calc(100vw-2rem))] min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-soft)]"
+          className="pointer-events-auto relative flex h-[min(40rem,calc(100dvh-6rem))] max-h-[calc(100dvh-6rem)] w-[min(28rem,calc(100vw-1.5rem))] min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-soft)]"
         >
           <header className="flex shrink-0 flex-wrap items-start justify-between gap-3 bg-navy-900 px-4 py-3 text-white">
             <div className="min-w-0">
@@ -491,19 +524,13 @@ export function EnquiryChat() {
               </button>
             ) : null}
             {phase === "ready" && session ? (
-              <div role="group" aria-label="Suggested replies" className="flex w-full flex-wrap gap-1.5">
-                {replies.map((reply) => (
-                  <button
-                    key={reply.id}
-                    type="button"
-                    disabled={messageSyncing}
-                    className="max-w-full rounded-full border border-slate-200 bg-white px-2.5 py-1.5 text-left text-xs font-semibold leading-4 text-navy-900 hover:border-accent disabled:opacity-60"
-                    onClick={() => void sendMessage(reply.message)}
-                  >
-                    {reply.label}
-                  </button>
-                ))}
-              </div>
+              <EnquiryGuide
+                contact={{ name, email, phone, company: companyName }}
+                submitting={ending}
+                error={endError}
+                onSubmit={(enquiry) => void submitEnquiry(enquiry)}
+                onInterpret={interpretDescription}
+              />
             ) : null}
           </div>
 
@@ -528,7 +555,11 @@ export function EnquiryChat() {
 
           {phase === "completed" ? (
             <div className="shrink-0 space-y-2 border-t border-slate-200 bg-white p-3">
-              <p className="text-sm text-navy-900">This chat has ended.</p>
+              <p className="text-sm text-navy-900">
+                {submittedEnquiry
+                  ? `Your enquiry was received. Reference ${session?.conversationId ?? "not available"}.`
+                  : "This chat has ended."}
+              </p>
               <button type="button" className="inline-flex w-full items-center justify-center rounded-md bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accent-hover" onClick={startNew}>
                 Start a new conversation
               </button>
@@ -583,7 +614,15 @@ export function EnquiryChat() {
         aria-expanded={open}
         aria-controls={open ? titleId : undefined}
         className="enquiry-launcher-float pointer-events-auto relative grid h-14 w-14 shrink-0 place-items-center rounded-full bg-navy-900 text-white shadow-[var(--shadow-soft)] transition-colors duration-200 hover:bg-navy-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:bg-navy-950 motion-safe:active:scale-95 sm:h-16 sm:w-16"
-        onClick={() => setOpen((current) => !current)}
+        onClick={() =>
+          setOpen((current) => {
+            if (!current) {
+              trackAnalyticsAction("chatbot_opened");
+              if (phase === "form") trackAnalyticsAction("chatbot_contact_requested");
+            }
+            return !current;
+          })
+        }
       >
         <span className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-accent/30 motion-safe:animate-pulse motion-reduce:animate-none" aria-hidden="true" />
         <MessageCircle className="relative h-6 w-6" aria-hidden="true" />

@@ -45,6 +45,7 @@ const PERIOD_OPTIONS = [
   { id: "7", label: "Last 7 days", days: 7 },
   { id: "15", label: "Last 15 days", days: 15 },
   { id: "30", label: "Last 30 days", days: 30 },
+  { id: "90", label: "Last 90 days", days: 90 },
   { id: "custom", label: "Custom date range", days: null },
 ] as const;
 
@@ -161,24 +162,26 @@ export function AggregateBoard({
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <header className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div>
           <h2 className="font-display text-2xl text-navy-900">Aggregate Analytics</h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-            Page-view and landing-visit counters. These are not individual visitors.
+            Identifier-free page-view and landing-visit counters. These are not consent-based unique visitors and they are not total website visitors.
           </p>
         </div>
-        <button
-          type="button"
-          className="rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold text-navy-900"
-          onClick={() => setReload((value) => value + 1)}
-        >
-          Refresh
-        </button>
-      </header>
-      <fieldset className="space-y-3">
-        <legend className="text-sm font-semibold text-navy-900">Reporting period</legend>
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <div className="w-full space-y-3 xl:max-w-xl">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold text-navy-900"
+              onClick={() => setReload((value) => value + 1)}
+            >
+              Refresh
+            </button>
+          </div>
+          <fieldset className="space-y-3">
+            <legend className="text-sm font-semibold text-navy-900 xl:text-right">Reporting period</legend>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:justify-end">
           {PERIOD_OPTIONS.map((option) => (
             <label
               key={option.id}
@@ -196,26 +199,28 @@ export function AggregateBoard({
               {option.label}
             </label>
           ))}
+            </div>
+            {choice === "custom" ? (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end xl:justify-end">
+                <DateField
+                  label="Start date, London"
+                  value={draftStart}
+                  min={allowed.start}
+                  max={allowed.end}
+                  onChange={(value) => changeCustomDate("start", value)}
+                />
+                <DateField
+                  label="End date, London"
+                  value={draftEnd}
+                  min={allowed.start}
+                  max={allowed.end}
+                  onChange={(value) => changeCustomDate("end", value)}
+                />
+              </div>
+            ) : null}
+          </fieldset>
         </div>
-      </fieldset>
-      {choice === "custom" ? (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <DateField
-            label="Start date, London"
-            value={draftStart}
-            min={allowed.start}
-            max={allowed.end}
-            onChange={(value) => changeCustomDate("start", value)}
-          />
-          <DateField
-            label="End date, London"
-            value={draftEnd}
-            min={allowed.start}
-            max={allowed.end}
-            onChange={(value) => changeCustomDate("end", value)}
-          />
-        </div>
-      ) : null}
+      </header>
       <p className="text-sm leading-6 text-slate-600">
         {choiceLabel}, {applied.start} to {applied.end}, Europe/London.
       </p>
@@ -301,6 +306,15 @@ function ReportView({
 
   return (
     <div className="space-y-6">
+      <section className="rounded-lg border border-slate-200 bg-surface px-4 py-4 text-sm leading-6 text-slate-600">
+        <h3 className="text-sm font-semibold text-navy-900">Not available in this report</h3>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          <li>Sessions, operating system, active engagement, and the conversion funnel.</li>
+          <li>Previous-period comparison. The identifier-free summary does not include the previous window.</li>
+          <li>Lead conversion. Visitor-to-lead association is not stored.</li>
+          <li>Country measurement stays off until a licensed GeoIP database is deployed. Unknown country ZZ is not plotted.</li>
+        </ul>
+      </section>
       {disabled ? (
         <section className="rounded-lg border border-slate-200 bg-surface px-4 py-5">
           <h3 className="text-sm font-semibold text-navy-900">Aggregate measurement is currently disabled.</h3>
@@ -369,6 +383,11 @@ function ReportView({
         pageSize={pageSize}
         resetKey={`${report.period.start}:${report.period.end}:${pageSize}`}
       />
+      {stored ? (
+        <p className="text-sm leading-6 text-slate-600">
+          External acquisition excludes internal traffic. Google and Bing are both counted as search unless a referring host is stored on a consented page view.
+        </p>
+      ) : null}
       <DataTable
         title="Traffic sources"
         columns={["Category", "Page views"]}

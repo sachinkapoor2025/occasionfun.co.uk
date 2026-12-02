@@ -42,6 +42,10 @@ const HASH_FIELDS = [
   "utmContent",
   "deviceCategory",
   "browserCategory",
+  "eventType",
+  "activeMs",
+  "action",
+  "osCategory",
 ] as const;
 
 export type SanitisedEvent = EventDraft & {
@@ -56,7 +60,8 @@ export function payloadHash(event: Pick<EventDraft, (typeof HASH_FIELDS)[number]
   const canonical: Record<string, string> = {};
   for (const field of HASH_FIELDS) {
     const value = event[field];
-    if (value !== undefined) canonical[field] = value;
+    if (typeof value === "number") canonical[field] = String(value);
+    else if (value !== undefined) canonical[field] = value;
   }
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }

@@ -40,6 +40,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertIngestBundle } from "./assert-analytics-ingest-bundle.mjs";
 import { assertDemoAnalyticsTemplate } from "./assert-demo-analytics-template.mjs";
 import { assertDeployConfig, parseFlatYaml } from "./assert-deploy-config.mjs";
 import { inspectChangeSet } from "./assert-safe-change-set.mjs";
@@ -504,9 +505,15 @@ async function prepareChangeSet(args) {
   assertMeasurementDisabled(builtTemplate, "SAM build template");
   assertNoProductionResourceAssignment(builtTemplate);
   assertDemoAnalyticsTemplate(builtTemplate, "SAM build template");
-  if (existsSync(path.join(root, "infra/contact-api/.aws-sam/build/AnalyticsIngestFunction"))) {
-    throw new Error("SAM rebuilt the existing analytics collector.");
+  const ingestBundle = path.join(root, "infra/contact-api/.aws-sam/build/AnalyticsIngestFunction/handler.js");
+  const stagedIngest = path.join(root, "infra/contact-api/analytics-dist/handler.js");
+  if (!existsSync(ingestBundle) || !existsSync(stagedIngest)) {
+    throw new Error("The packaged analytics ingest bundle is missing.");
   }
+  if (!readFileSync(ingestBundle).equals(readFileSync(stagedIngest))) {
+    throw new Error("Analytics ingest artifact does not match the staged analytics bundle.");
+  }
+  assertIngestBundle(readFileSync(ingestBundle, "utf8"), ingestBundle);
 
   const identity = awsJson(["sts", "get-caller-identity"]);
   if (identity.Account !== AWS_ACCOUNT_ID) {

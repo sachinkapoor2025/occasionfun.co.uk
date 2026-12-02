@@ -1,7 +1,8 @@
 /**
  * Identifier-free aggregate measurement.
- * The request body carries a page path and a landing flag.
- * Country, source, device, and browser are supplied by the server.
+ * The request body carries a page path, a landing flag, and a consent
+ * record. The consent record is checked and then discarded. Country,
+ * source, device, and browser are supplied by the server.
  * No AWS calls and no browser storage.
  */
 
@@ -9,6 +10,7 @@ import {
   BROWSER_VALUES,
   DEVICE_VALUES,
   SOURCE_VALUES,
+  analyticsConsentGranted,
   normalisePagePath,
   type BrowserCategory,
   type DeviceCategory,
@@ -23,7 +25,7 @@ const PAGE_VIEW_PREFIX = "pv";
 const VISIT_PREFIX = "vs";
 const COUNTRY_PATTERN = /^[A-Za-z]{2}$/;
 
-const ALLOWED_BODY_KEYS = new Set(["pagePath", "landing"]);
+const ALLOWED_BODY_KEYS = new Set(["pagePath", "landing", "consent"]);
 
 const FORBIDDEN_KEYS = new Set([
   "visitorid",
@@ -33,7 +35,6 @@ const FORBIDDEN_KEYS = new Set([
   "ipaddress",
   "clientip",
   "country",
-  "consent",
   "email",
   "emailaddress",
   "fingerprint",
@@ -66,7 +67,8 @@ export type AggregateRejectReason =
   | "invalid_country"
   | "invalid_source"
   | "invalid_device"
-  | "invalid_browser";
+  | "invalid_browser"
+  | "invalid_consent";
 
 export type AggregateDimensions = {
   pagePath: string;
@@ -151,6 +153,7 @@ export function acceptAggregateMeasurement(
   const pagePath = normalisePagePath(record.pagePath);
   if (!pagePath || pagePath.includes("#")) return { ok: false, reason: "invalid_path" };
   if (typeof record.landing !== "boolean") return { ok: false, reason: "invalid_landing" };
+  if (!analyticsConsentGranted(record.consent, context.now)) return { ok: false, reason: "invalid_consent" };
 
   const country = normaliseCountryCode(context.country);
   if (!country.ok) return country;

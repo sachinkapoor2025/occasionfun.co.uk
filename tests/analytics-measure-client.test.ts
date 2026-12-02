@@ -3,7 +3,7 @@
  */
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { StrictMode, createElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AggregateMeasure } from "../src/components/analytics/AggregateMeasure";
 import { acceptAggregateMeasurement } from "../src/lib/analytics/aggregate";
 import {
@@ -80,16 +80,42 @@ function body(raw: string): Record<string, unknown> {
   return JSON.parse(raw) as Record<string, unknown>;
 }
 
+function sent(pagePath: string, landing: boolean): Record<string, unknown> {
+  return {
+    pagePath,
+    landing,
+    consent: {
+      version: 1,
+      value: "all",
+      categories: { essential: true, analytics: true },
+      updatedAt: NOW.toISOString(),
+    },
+  };
+}
+
 describe("aggregate measure client", () => {
-  it("sends only pagePath and landing", async () => {
+  beforeEach(() => {
+    saveConsent("all", NOW);
+  });
+
+  it("does not measure before analytics consent", async () => {
+    localStorage.clear();
+    resetConsentSession();
+    const { client, calls } = clientFor({ pathname: "/contact" });
+    expect(await client.record()).toBe("blocked");
+    expect(calls).toHaveLength(0);
+    expect(sessionStorage.getItem(AGGREGATE_LANDING_FLAG_KEY)).toBeNull();
+    expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBeNull();
+  });
+
+  it("sends the page, landing flag, and consent record", async () => {
     const { client, calls, urls } = clientFor({ pathname: "/contact/" });
     await client.record();
     expect(urls).toEqual([ENDPOINT]);
     expect(calls).toHaveLength(1);
     const parsed = body(calls[0]);
-    expect(Object.keys(parsed)).toEqual(["pagePath", "landing"]);
-    expect(parsed).toEqual({ pagePath: "/contact", landing: true });
-    expect(calls[0]).not.toMatch(/visitor|session|eventId|consent|utm|referrer|userAgent|country|ip/i);
+    expect(parsed).toEqual(sent("/contact", true));
+    expect(calls[0]).not.toMatch(/visitor|session|eventId|utm|referrer|userAgent|country|\bip\b/i);
     const accepted = acceptAggregateMeasurement(parsed, {
       country: "GB",
       source: "direct",
@@ -127,7 +153,7 @@ describe("aggregate measure client", () => {
 
     setPath("/privacy");
     expect(await client.record()).toBe("sent");
-    expect(body(calls[0])).toEqual({ pagePath: "/privacy", landing: true });
+    expect(body(calls[0])).toEqual(sent("/privacy", true));
   });
 
   it("marks the first eligible page as a landing and later pages as not", async () => {
@@ -140,12 +166,12 @@ describe("aggregate measure client", () => {
     setPath("/cookies/");
     await client.record();
     expect(calls.map((raw) => body(raw))).toEqual([
-      { pagePath: "/", landing: true },
-      { pagePath: "/our-work/usarakhi", landing: false },
-      { pagePath: "/cookies", landing: false },
+      sent("/", true),
+      sent("/our-work/usarakhi", false),
+      sent("/cookies", false),
     ]);
     expect(sessionStorage.getItem(AGGREGATE_LANDING_FLAG_KEY)).toBe("1");
-    expect(localStorage.length).toBe(0);
+    expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBeNull();
   });
 
   it("sends one request when the same navigation is recorded twice", async () => {
@@ -219,7 +245,7 @@ describe("aggregate measure client", () => {
   it("stores no visitor, session, or other identifier", async () => {
     const { client, calls } = clientFor({ pathname: "/terms" });
     await client.record();
-    expect(Object.keys(body(calls[0])).sort()).toEqual(["landing", "pagePath"]);
+    expect(Object.keys(body(calls[0])).sort()).toEqual(["consent", "landing", "pagePath"]);
     expect([...Array(sessionStorage.length)].map((_, index) => sessionStorage.key(index))).toEqual([
       AGGREGATE_LANDING_FLAG_KEY,
     ]);
@@ -261,7 +287,7 @@ describe("aggregate measure client", () => {
     }) as ReturnType<typeof clientFor> & { setPath: (next: string) => void };
     await client.record();
     expect(measureCalls).toHaveLength(1);
-    expect(body(measureCalls[0])).toEqual({ pagePath: "/cookies", landing: true });
+    expect(body(measureCalls[0])).toEqual(sent("/cookies", true));
     expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBe(visitorId);
     expect(sessionStorage.getItem(ANALYTICS_SESSION_ID_KEY)).toBe(sessionId);
     expect(collectCalls).toHaveLength(1);
@@ -271,11 +297,11 @@ describe("aggregate measure client", () => {
     expect(collectCalls).toHaveLength(1);
     expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBeNull();
     expect(sessionStorage.getItem(ANALYTICS_SESSION_ID_KEY)).toBeNull();
-    expect(sessionStorage.getItem(AGGREGATE_LANDING_FLAG_KEY)).toBe("1");
 
     setPath("/about");
-    await client.record();
-    expect(body(measureCalls[1])).toEqual({ pagePath: "/about", landing: false });
+    expect(await client.record()).toBe("blocked");
+    expect(measureCalls).toHaveLength(1);
+    expect(sessionStorage.getItem(AGGREGATE_LANDING_FLAG_KEY)).toBeNull();
     expect(collectCalls).toHaveLength(1);
   });
 
@@ -284,7 +310,7 @@ describe("aggregate measure client", () => {
     expect(await client.record()).toBe("inactive");
     expect(calls).toHaveLength(0);
     expect(sessionStorage.getItem(AGGREGATE_LANDING_FLAG_KEY)).toBeNull();
-    expect(localStorage.length).toBe(0);
+    expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBeNull();
   });
 
   it("posts the two-field body once with no referrer and no abort signal", async () => {
@@ -326,19 +352,20 @@ describe("aggregate measure component", () => {
       },
       getPathname: () => window.location.pathname,
     });
+    saveConsent("all", NOW);
     window.history.replaceState({}, "", "/");
     nav.pathname = "/";
     const view = render(createElement(StrictMode, null, createElement(AggregateMeasure, { client })));
     await waitFor(() => expect(calls).toHaveLength(1));
     await Promise.resolve();
     expect(calls).toHaveLength(1);
-    expect(body(calls[0])).toEqual({ pagePath: "/", landing: true });
+    expect(body(calls[0])).toEqual(sent("/", true));
 
     window.history.replaceState({}, "", "/contact/");
     nav.pathname = "/contact";
     view.rerender(createElement(StrictMode, null, createElement(AggregateMeasure, { client })));
     await waitFor(() => expect(calls).toHaveLength(2));
-    expect(body(calls[1])).toEqual({ pagePath: "/contact", landing: false });
+    expect(body(calls[1])).toEqual(sent("/contact", false));
 
     view.rerender(createElement(StrictMode, null, createElement(AggregateMeasure, { client })));
     await Promise.resolve();

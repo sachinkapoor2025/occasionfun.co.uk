@@ -11,9 +11,10 @@ import {
   type AggregateRangeReason,
   type PageViewActivity,
   type VisitorActivity,
+  type VisitorJourney,
 } from "@/lib/admin/api";
 import { addLondonDays, londonDate, reportingWindow, validateReportRange } from "@/lib/analytics/dates";
-import { SOURCE_VALUES, allowedPagePaths } from "@/lib/analytics/event-core";
+import { BROWSER_VALUES, DEVICE_VALUES, SOURCE_VALUES, allowedPagePaths } from "@/lib/analytics/event-core";
 import { londonMonthRange, previousEquivalentRange } from "@/lib/analytics/visitor-dashboard";
 import { CookieConsentPanel } from "./CookieConsentPanel";
 import { ActivityDashboard, type VisitorSection } from "./VisitorCharts";
@@ -24,6 +25,22 @@ const RANGE_MESSAGE: Record<AggregateRangeReason, string> = {
   outside_window: "Dates must fall inside the latest 90 London dates.",
   too_long: "The range cannot be longer than 90 London dates.",
 };
+
+const DEVICE_LABEL = { desktop: "Desktop", mobile: "Mobile", tablet: "Tablet", other: "Unknown" } as const;
+const ACTION_LABEL = {
+  contact_click: "Contact us",
+  service_cta: "Service enquiry",
+  contact_form_opened: "Contact form opened",
+  contact_form_started: "Contact form started",
+  contact_form_submitted: "Contact form submitted",
+  contact_form_invalid: "Contact form needs correction",
+  chatbot_opened: "Chat opened",
+  chatbot_started: "Chat started",
+  chatbot_message: "Chat message sent",
+  chatbot_contact_requested: "Chat contact details requested",
+  chatbot_completed: "Chat enquiry completed",
+} as const;
+const BROWSER_LABEL = { chrome: "Chrome", safari: "Safari", firefox: "Firefox", edge: "Edge", other: "Other" } as const;
 
 const SOURCE_LABEL = {
   direct: "Direct",
@@ -75,13 +92,15 @@ export function VisitorsBoard({
   const [applied, setApplied] = useState(initial);
   const [path, setPath] = useState("");
   const [source, setSource] = useState("");
+  const [device, setDevice] = useState("");
+  const [browser, setBrowser] = useState("");
   const [viewOffset, setViewOffset] = useState(0);
   const [visitorOffset, setVisitorOffset] = useState(0);
   const [rangeError, setRangeError] = useState<AggregateRangeReason | null>(null);
   const [reload, setReload] = useState(0);
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
   const [tab, setTab] = useState<BoardTab>("overview");
-  const [activityView, setActivityView] = useState<"views" | "days">("views");
+  const [activityView, setActivityView] = useState<"views" | "days" | "journeys">("views");
   const [fetched, setFetched] = useState<{
     key: string;
     status: Exclude<BoardStatus, "loading">;
@@ -97,7 +116,7 @@ export function VisitorsBoard({
     countryState: "ready" | "unavailable";
     refreshedAt: string | null;
   } | null>(null);
-  const requestKey = [applied.start, applied.end, path, source, viewOffset, visitorOffset, reload].join("\u0000");
+  const requestKey = [applied.start, applied.end, path, source, device, browser, viewOffset, visitorOffset, reload].join("\u0000");
   const status: BoardStatus = fetched?.key === requestKey ? fetched.status : "loading";
   const visitors = fetched?.key === requestKey ? fetched.visitors : null;
   const pages = fetched?.key === requestKey ? fetched.pages : null;
@@ -129,12 +148,22 @@ export function VisitorsBoard({
         ...(path ? { path } : {}),
         ...(source ? { source } : {}),
       };
+      const pageFilter: ActivityFilter = {
+        ...shared,
+        ...(device ? { device } : {}),
+        ...(browser ? { browser } : {}),
+      };
       const todayFilter: ActivityFilter = {
         start: londonDate(clock),
         end: londonDate(clock),
         limit: 1,
         ...(path ? { path } : {}),
         ...(source ? { source } : {}),
+      };
+      const pageTodayFilter: ActivityFilter = {
+        ...todayFilter,
+        ...(device ? { device } : {}),
+        ...(browser ? { browser } : {}),
       };
       const month = londonMonthRange(clock);
       const previous = previousEquivalentRange(applied.start, applied.end, clock);
@@ -144,6 +173,9 @@ export function VisitorsBoard({
       const previousFilter: ActivityFilter | null = previous
         ? { start: previous.start, end: previous.end, limit: 1, ...(path ? { path } : {}), ...(source ? { source } : {}) }
         : null;
+      const pagePreviousFilter: ActivityFilter | null = previousFilter
+        ? { ...previousFilter, ...(device ? { device } : {}), ...(browser ? { browser } : {}) }
+        : null;
       const [visitorResult, pageResult, todayVisitorResult, todayPageResult, monthResult, previousVisitorResult, previousPageResult, countryResult] =
         await Promise.all([
           fetchVisitorActivity(access.token, {
@@ -151,14 +183,14 @@ export function VisitorsBoard({
             ...(visitorOffset > 0 ? { offset: visitorOffset } : {}),
           }),
           fetchPageViewActivity(access.token, {
-            ...shared,
+            ...pageFilter,
             ...(viewOffset > 0 ? { offset: viewOffset } : {}),
           }),
           fetchVisitorActivity(access.token, todayFilter),
-          fetchPageViewActivity(access.token, todayFilter),
+          fetchPageViewActivity(access.token, pageTodayFilter),
           monthFilter ? fetchVisitorActivity(access.token, monthFilter) : Promise.resolve(null),
           previousFilter ? fetchVisitorActivity(access.token, previousFilter) : Promise.resolve(null),
-          previousFilter ? fetchPageViewActivity(access.token, previousFilter) : Promise.resolve(null),
+          pagePreviousFilter ? fetchPageViewActivity(access.token, pagePreviousFilter) : Promise.resolve(null),
           fetchAggregateSummary(access.token, { start: applied.start, end: applied.end }),
         ]);
       if (cancelled) return;
@@ -186,7 +218,7 @@ export function VisitorsBoard({
     return () => {
       cancelled = true;
     };
-  }, [applied.end, applied.start, clock, onUnauthorised, path, requestKey, source, viewOffset, visitorOffset]);
+  }, [applied.end, applied.start, browser, clock, device, onUnauthorised, path, requestKey, source, viewOffset, visitorOffset]);
 
   function applyPreset(next: PeriodChoice) {
     setChoice(next);
@@ -248,64 +280,69 @@ export function VisitorsBoard({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <p className="text-sm text-slate-600">
-          {choiceLabel}, {applied.start} to {applied.end}, Europe/London.
+          Consent-based visitors for {choiceLabel.toLowerCase()}, {applied.start} to {applied.end}, Europe/London.
+          These are not total website visitors.
           {refreshedLabel ? ` Last refreshed ${refreshedLabel}.` : ""}
         </p>
-        <button
-          type="button"
-          className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-semibold text-navy-900 hover:border-accent"
-          onClick={() => setReload((value) => value + 1)}
-        >
-          Refresh
-        </button>
-      </div>
-      <fieldset className="space-y-3">
-        <legend className="text-sm font-semibold text-navy-900">Reporting period</legend>
-        <div className="flex flex-wrap gap-2">
-          {PERIOD_OPTIONS.map((option) => (
-            <label key={option.id} className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm">
-              <input
-                type="radio"
-                name="visitor-period"
-                checked={choice === option.id}
-                onChange={() => applyPreset(option.id)}
-              />
-              {option.label}
-            </label>
-          ))}
-        </div>
-        {choice === "custom" ? (
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <label className="text-sm font-semibold text-navy-900">
-              Start date, London
-              <input
-                type="date"
-                className="mt-1 block rounded-md border border-slate-200 bg-surface px-3 py-2 text-sm"
-                value={draftStart}
-                min={allowed.start}
-                max={allowed.end}
-                onChange={(event) => setDraftStart(event.target.value)}
-              />
-            </label>
-            <label className="text-sm font-semibold text-navy-900">
-              End date, London
-              <input
-                type="date"
-                className="mt-1 block rounded-md border border-slate-200 bg-surface px-3 py-2 text-sm"
-                value={draftEnd}
-                min={allowed.start}
-                max={allowed.end}
-                onChange={(event) => setDraftEnd(event.target.value)}
-              />
-            </label>
-            <button type="button" className="rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold" onClick={applyCustom}>
-              Apply dates
+        <div className="w-full space-y-3 xl:max-w-xl">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="rounded-md border border-slate-200 px-3 py-1.5 text-sm font-semibold text-navy-900 hover:border-accent"
+              onClick={() => setReload((value) => value + 1)}
+            >
+              Refresh
             </button>
           </div>
-        ) : null}
-      </fieldset>
+          <fieldset className="space-y-3">
+            <legend className="text-sm font-semibold text-navy-900">Reporting period</legend>
+            <div className="flex flex-wrap gap-2 xl:justify-end">
+              {PERIOD_OPTIONS.map((option) => (
+                <label key={option.id} className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm">
+                  <input
+                    type="radio"
+                    name="visitor-period"
+                    checked={choice === option.id}
+                    onChange={() => applyPreset(option.id)}
+                  />
+                  {option.label}
+                </label>
+              ))}
+            </div>
+            {choice === "custom" ? (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end xl:justify-end">
+                <label className="text-sm font-semibold text-navy-900">
+                  Start date, London
+                  <input
+                    type="date"
+                    className="mt-1 block rounded-md border border-slate-200 bg-surface px-3 py-2 text-sm"
+                    value={draftStart}
+                    min={allowed.start}
+                    max={allowed.end}
+                    onChange={(event) => setDraftStart(event.target.value)}
+                  />
+                </label>
+                <label className="text-sm font-semibold text-navy-900">
+                  End date, London
+                  <input
+                    type="date"
+                    className="mt-1 block rounded-md border border-slate-200 bg-surface px-3 py-2 text-sm"
+                    value={draftEnd}
+                    min={allowed.start}
+                    max={allowed.end}
+                    onChange={(event) => setDraftEnd(event.target.value)}
+                  />
+                </label>
+                <button type="button" className="rounded-md border border-slate-200 px-3 py-2 text-sm font-semibold" onClick={applyCustom}>
+                  Apply dates
+                </button>
+              </div>
+            ) : null}
+          </fieldset>
+        </div>
+      </div>
       <div className="flex flex-col gap-3 sm:flex-row">
         <label className="text-sm font-semibold text-navy-900">
           Page
@@ -345,7 +382,48 @@ export function VisitorsBoard({
             ))}
           </select>
         </label>
+        <label className="text-sm font-semibold text-navy-900">
+          Device
+          <select
+            className="mt-1 block w-full rounded-md border border-slate-200 bg-surface px-3 py-2 text-sm"
+            value={device}
+            onChange={(event) => {
+              setDevice(event.target.value);
+              setViewOffset(0);
+            }}
+          >
+            <option value="">All devices</option>
+            {DEVICE_VALUES.map((item) => (
+              <option key={item} value={item}>
+                {DEVICE_LABEL[item]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm font-semibold text-navy-900">
+          Browser
+          <select
+            className="mt-1 block w-full rounded-md border border-slate-200 bg-surface px-3 py-2 text-sm"
+            value={browser}
+            onChange={(event) => {
+              setBrowser(event.target.value);
+              setViewOffset(0);
+            }}
+          >
+            <option value="">All browsers</option>
+            {BROWSER_VALUES.map((item) => (
+              <option key={item} value={item}>
+                {BROWSER_LABEL[item]}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
+      <p className="text-sm leading-6 text-slate-600">
+        Unique visitors, returning visitors, and visitors today follow the date, page, and source filters. Device and
+        browser filters apply to page views, active engagement, and journeys. Country is not collected for an individual
+        visitor. Lead association is not available.
+      </p>
       {rangeError ? <p className="text-sm font-semibold text-navy-900">{RANGE_MESSAGE[rangeError]}</p> : null}
       <div role="tablist" aria-label="Visitor analytics" className="flex gap-1 overflow-x-auto border-b border-slate-200">
         {DASHBOARD_TABS.map((item) => (
@@ -478,8 +556,8 @@ function ActivityView({
   onNextVisitors: () => void;
   tab: BoardTab;
   onOpen: (section: VisitorSection) => void;
-  activityView: "views" | "days";
-  onActivityView: (view: "views" | "days") => void;
+  activityView: "views" | "days" | "journeys";
+  onActivityView: (view: "views" | "days" | "journeys") => void;
 }) {
   if (tab === "activity") {
     return (
@@ -502,6 +580,15 @@ function ActivityView({
             onClick={() => onActivityView("days")}
           >
             Visitor days
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activityView === "journeys"}
+            className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${activityView === "journeys" ? "border-accent text-navy-900" : "border-slate-200 text-slate-600"}`}
+            onClick={() => onActivityView("journeys")}
+          >
+            Journeys
           </button>
         </div>
         {activityView === "views" ? (
@@ -526,6 +613,8 @@ function ActivityView({
           ) : (
             <p className="text-sm leading-6 text-slate-600">No page views were stored for this page of the report.</p>
           )
+        ) : activityView === "journeys" ? (
+          <JourneyList journeys={pages.journeys} activeMs={pages.summary.activeMs} />
         ) : visitors.items.length > 0 ? (
           <ActivityTable
             title="Visitor days"
@@ -577,6 +666,58 @@ function Metric({ label, value, detail }: { label: string; value: string; detail
       <p className="mt-2 text-sm font-semibold text-slate-700">{value}</p>
       <p className="mt-2 text-sm leading-6 text-slate-600">{detail}</p>
     </article>
+  );
+}
+
+function JourneyList({
+  journeys,
+  activeMs,
+}: {
+  journeys: VisitorJourney[] | undefined;
+  activeMs: number | null | undefined;
+}) {
+  return (
+    <section className="space-y-3">
+      <h3 className="text-sm font-semibold text-navy-900">Consented journeys</h3>
+      <p className="text-sm leading-6 text-slate-600">
+        Active engagement in this report: {activeMs === undefined || activeMs === null ? "Not available" : `${Math.round(activeMs / 1000)} seconds`}.
+        Country and lead association are not shown here.
+      </p>
+      {journeys === undefined ? (
+        <p className="text-sm leading-6 text-slate-600">Individual journeys are not available from this response.</p>
+      ) : journeys.length === 0 ? (
+        <p className="text-sm leading-6 text-slate-600">No consented journeys were stored for this filter.</p>
+      ) : (
+        <div className="space-y-3">
+          {journeys.map((journey) => (
+            <details key={journey.reference} className="rounded-lg border border-slate-200 bg-surface px-4 py-3">
+              <summary className="cursor-pointer text-sm font-semibold text-navy-900">
+                {journey.reference}: {journey.pageViews} page views, {Math.round(journey.activeMs / 1000)} seconds active
+              </summary>
+              <dl className="mt-3 grid gap-2 text-sm text-slate-700 sm:grid-cols-2">
+                <div>First seen {londonTime.format(new Date(journey.firstSeenAt))}</div>
+                <div>Last seen {londonTime.format(new Date(journey.lastSeenAt))}</div>
+                <div>Source {SOURCE_LABEL[journey.source]}</div>
+                <div>Device {DEVICE_LABEL[journey.deviceCategory] ?? journey.deviceCategory}</div>
+                <div>Browser {BROWSER_LABEL[journey.browserCategory] ?? journey.browserCategory}</div>
+                <div>Operating system {journey.osCategory === "Not collected" ? "Not collected" : journey.osCategory}</div>
+                <div>Country {journey.country}</div>
+                <div>Lead {journey.lead}</div>
+              </dl>
+              <ol className="mt-3 space-y-1 text-sm text-slate-700">
+                {journey.events.map((event, index) => (
+                  <li key={`${event.occurredAt}-${event.pagePath}-${index}`}>
+                    {londonTime.format(new Date(event.occurredAt))} {event.pagePath} {event.kind === "page_view" ? "page view" : event.kind === "engagement" ? "active time" : "action"}
+                    {event.action ? ` ${ACTION_LABEL[event.action as keyof typeof ACTION_LABEL] ?? event.action}` : ""}
+                    {event.activeMs !== undefined ? ` ${Math.round(event.activeMs / 1000)}s` : ""}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

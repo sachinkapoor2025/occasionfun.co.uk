@@ -20,10 +20,29 @@ export const SOURCE_VALUES = [
 ] as const;
 export const DEVICE_VALUES = ["desktop", "mobile", "tablet", "other"] as const;
 export const BROWSER_VALUES = ["chrome", "safari", "firefox", "edge", "other"] as const;
+export const EVENT_TYPES = ["page_view", "engagement", "interaction"] as const;
+export const ACTION_VALUES = [
+  "contact_click",
+  "service_cta",
+  "contact_form_opened",
+  "contact_form_started",
+  "contact_form_submitted",
+  "contact_form_invalid",
+  "chatbot_opened",
+  "chatbot_started",
+  "chatbot_message",
+  "chatbot_contact_requested",
+  "chatbot_completed",
+] as const;
+export const OS_VALUES = ["windows", "macos", "ios", "android", "linux", "chromeos", "other"] as const;
+export const MAX_ACTIVE_MS = 900_000;
 
 export type TrafficSource = (typeof SOURCE_VALUES)[number];
 export type DeviceCategory = (typeof DEVICE_VALUES)[number];
 export type BrowserCategory = (typeof BROWSER_VALUES)[number];
+export type AnalyticsEventType = (typeof EVENT_TYPES)[number];
+export type AnalyticsAction = (typeof ACTION_VALUES)[number];
+export type OsCategory = (typeof OS_VALUES)[number];
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -64,6 +83,10 @@ const ALLOWED_BODY_KEYS = new Set([
   "deviceCategory",
   "browserCategory",
   "consent",
+  "eventType",
+  "activeMs",
+  "action",
+  "osCategory",
 ]);
 
 const FORBIDDEN_KEYS = new Set([
@@ -94,6 +117,13 @@ const FORBIDDEN_KEYS = new Set([
   "postcode",
   "zip",
   "zipcode",
+  "message",
+  "password",
+  "organisation",
+  "companyname",
+  "phonenumber",
+  "firstname",
+  "lastname",
 ]);
 
 export type RejectReason =
@@ -106,7 +136,8 @@ export type RejectReason =
   | "invalid_source"
   | "invalid_device"
   | "invalid_browser"
-  | "invalid_consent";
+  | "invalid_consent"
+  | "invalid_event";
 
 export type EventDraft = {
   visitorId: string;
@@ -125,6 +156,10 @@ export type EventDraft = {
   utmContent?: string;
   deviceCategory: DeviceCategory;
   browserCategory: BrowserCategory;
+  eventType?: AnalyticsEventType;
+  activeMs?: number;
+  action?: AnalyticsAction;
+  osCategory?: OsCategory;
   expiresAt: number;
 };
 
@@ -206,13 +241,45 @@ function optionalUtm(value: unknown): string | undefined | null {
   return value;
 }
 
+function readEventType(value: unknown): AnalyticsEventType | undefined | null {
+  if (value === undefined) return undefined;
+  return enumValue(value, EVENT_TYPES);
+}
+
+function readActiveMs(value: unknown): number | undefined | null {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > MAX_ACTIVE_MS) return null;
+  return value;
+}
+
+function readAction(value: unknown): AnalyticsAction | undefined | null {
+  if (value === undefined) return undefined;
+  return enumValue(value, ACTION_VALUES);
+}
+
+function readOs(value: unknown): OsCategory | undefined | null {
+  if (value === undefined) return undefined;
+  return enumValue(value, OS_VALUES);
+}
+
+function eventFieldsMatch(
+  eventType: AnalyticsEventType | undefined,
+  activeMs: number | undefined,
+  action: AnalyticsAction | undefined,
+): boolean {
+  const kind = eventType ?? "page_view";
+  if (kind === "page_view") return activeMs === undefined && action === undefined;
+  if (kind === "engagement") return activeMs !== undefined && action === undefined;
+  return action !== undefined && activeMs === undefined;
+}
+
 function enumValue<T extends string>(value: unknown, allowed: readonly T[]): T | null {
   if (typeof value !== "string") return null;
   const lower = value.toLowerCase();
   return allowed.find((item) => item === lower) ?? null;
 }
 
-function consentAccepted(value: unknown, now: Date): boolean {
+export function analyticsConsentGranted(value: unknown, now: Date): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
   const keys = Object.keys(record);
@@ -259,7 +326,16 @@ export function sanitiseEvent(body: unknown, now: Date): SanitiseResult {
   if (!deviceCategory) return { ok: false, reason: "invalid_device" };
   const browserCategory = enumValue(record.browserCategory, BROWSER_VALUES);
   if (!browserCategory) return { ok: false, reason: "invalid_browser" };
-  if (!consentAccepted(record.consent, now)) return { ok: false, reason: "invalid_consent" };
+  if (!analyticsConsentGranted(record.consent, now)) return { ok: false, reason: "invalid_consent" };
+  const eventType = readEventType(record.eventType);
+  if (eventType === null) return { ok: false, reason: "invalid_event" };
+  const activeMs = readActiveMs(record.activeMs);
+  if (activeMs === null) return { ok: false, reason: "invalid_event" };
+  const action = readAction(record.action);
+  if (action === null) return { ok: false, reason: "invalid_event" };
+  const osCategory = readOs(record.osCategory);
+  if (osCategory === null) return { ok: false, reason: "invalid_event" };
+  if (!eventFieldsMatch(eventType, activeMs, action)) return { ok: false, reason: "invalid_event" };
 
   const utmSource = optionalUtm(record.utmSource);
   const utmMedium = optionalUtm(record.utmMedium);
@@ -292,6 +368,10 @@ export function sanitiseEvent(body: unknown, now: Date): SanitiseResult {
     ...(utmContent ? { utmContent } : {}),
     deviceCategory,
     browserCategory,
+    ...(eventType ? { eventType } : {}),
+    ...(activeMs !== undefined ? { activeMs } : {}),
+    ...(action ? { action } : {}),
+    ...(osCategory ? { osCategory } : {}),
   };
   return {
     ok: true,

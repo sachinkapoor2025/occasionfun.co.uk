@@ -11,6 +11,16 @@ import {
 import { retentionInstant } from "@/lib/analytics/dates";
 
 const WINTER = new Date("2026-11-24T12:00:00.000Z");
+const CONSENT = {
+  version: 1,
+  value: "all",
+  categories: { essential: true, analytics: true },
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+
+function measured(fields: Record<string, unknown>): Record<string, unknown> {
+  return { ...fields, consent: CONSENT };
+}
 
 function context(overrides: Partial<AggregateServerContext> = {}): AggregateServerContext {
   return {
@@ -37,7 +47,7 @@ function dimensions(overrides: Partial<AggregateDimensions> = {}): AggregateDime
 describe("aggregate measurement", () => {
   it("accepts a page path and landing flag and builds both counter keys", () => {
     const accepted = acceptAggregateMeasurement(
-      { pagePath: "/contact/", landing: true },
+      measured({ pagePath: "/contact/", landing: true }),
       context({ source: "Search", deviceCategory: "Mobile", browserCategory: "Safari" }),
     );
     expect(accepted.ok).toBe(true);
@@ -56,10 +66,12 @@ describe("aggregate measurement", () => {
     expect(accepted.measurement).not.toHaveProperty("visitorId");
     expect(accepted.measurement).not.toHaveProperty("sessionId");
     expect(accepted.measurement).not.toHaveProperty("eventId");
+    expect(accepted.measurement).not.toHaveProperty("consent");
+    expect(JSON.stringify(accepted.measurement)).not.toContain("203.0.113.50");
   });
 
   it("omits the visit key when the view is not a landing", () => {
-    const accepted = acceptAggregateMeasurement({ pagePath: "/", landing: false }, context({ country: undefined }));
+    const accepted = acceptAggregateMeasurement(measured({ pagePath: "/", landing: false }), context({ country: undefined }));
     expect(accepted.ok).toBe(true);
     if (!accepted.ok) return;
     expect(accepted.measurement.country).toBe(UNKNOWN_COUNTRY);
@@ -69,11 +81,11 @@ describe("aggregate measurement", () => {
 
   it("keeps the same key for the same dimensions and moves the London day at midnight", () => {
     const before = acceptAggregateMeasurement(
-      { pagePath: "/about", landing: false },
+      measured({ pagePath: "/about", landing: false }),
       context({ now: new Date("2026-07-15T22:59:00.000Z"), country: "fr" }),
     );
     const after = acceptAggregateMeasurement(
-      { pagePath: "/about", landing: false },
+      measured({ pagePath: "/about", landing: false }),
       context({ now: new Date("2026-07-15T23:30:00.000Z"), country: "FR" }),
     );
     expect(before.ok).toBe(true);
@@ -88,7 +100,7 @@ describe("aggregate measurement", () => {
 
   it("uses the autumn London date and its retention instant", () => {
     const accepted = acceptAggregateMeasurement(
-      { pagePath: "/privacy", landing: true },
+      measured({ pagePath: "/privacy", landing: true }),
       context({ now: new Date("2026-10-25T00:30:00.000Z"), country: "DE" }),
     );
     expect(accepted.ok).toBe(true);
@@ -108,7 +120,6 @@ describe("aggregate measurement", () => {
       "ipAddress",
       "clientIp",
       "country",
-      "consent",
       "email",
       "emailAddress",
       "userAgent",
@@ -173,13 +184,30 @@ describe("aggregate measurement", () => {
     expect(normaliseCountryCode("zz")).toEqual({ ok: true, country: "ZZ" });
     for (const country of ["GBR", "G", "G1", "U K", "uk1", 44, {}, "GB "]) {
       expect(normaliseCountryCode(country), String(country)).toEqual({ ok: false, reason: "invalid_country" });
-      const result = acceptAggregateMeasurement({ pagePath: "/contact", landing: false }, context({ country }));
+      const result = acceptAggregateMeasurement(measured({ pagePath: "/contact", landing: false }), context({ country }));
       expect(result, String(country)).toEqual({ ok: false, reason: "invalid_country" });
     }
   });
 
+  it("does not accept a measurement without analytics consent", () => {
+    expect(acceptAggregateMeasurement({ pagePath: "/contact", landing: false }, context())).toEqual({
+      ok: false,
+      reason: "invalid_consent",
+    });
+    expect(
+      acceptAggregateMeasurement(
+        {
+          pagePath: "/contact",
+          landing: false,
+          consent: { ...CONSENT, value: "essential" },
+        },
+        context(),
+      ),
+    ).toEqual({ ok: false, reason: "invalid_consent" });
+  });
+
   it("rejects a source, device, or browser outside the existing enums", () => {
-    const body = { pagePath: "/contact", landing: false };
+    const body = measured({ pagePath: "/contact", landing: false });
     expect(acceptAggregateMeasurement(body, context({ source: "email" }))).toEqual({
       ok: false,
       reason: "invalid_source",

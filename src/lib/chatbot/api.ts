@@ -1,3 +1,4 @@
+import type { EnquiryInterpretation } from "./enquiry";
 import type { ChatSession } from "./endpoint";
 import type { ServerMessage } from "./local-transcript";
 
@@ -131,12 +132,59 @@ export function checkpointConversation(base: string, session: ChatSession): Prom
   });
 }
 
-export function completeConversation(base: string, session: ChatSession): Promise<ChatResult> {
+export type EnquirySubmission = {
+  selectedServices: string[];
+  requirementDescription: string;
+  customRequirement: string;
+  followUps: Array<{ serviceSlug: string | null; question: string; answer: string }>;
+};
+
+export function completeConversation(
+  base: string,
+  session: ChatSession,
+  enquiry?: EnquirySubmission,
+): Promise<ChatResult> {
   return request(`${base}/chat/complete`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ conversationId: session.conversationId, token: session.token }),
+    body: JSON.stringify({
+      conversationId: session.conversationId,
+      token: session.token,
+      ...(enquiry ? { enquiry } : {}),
+    }),
   });
+}
+
+export async function interpretChatRequirement(
+  base: string,
+  session: ChatSession,
+  description: string,
+): Promise<{ ok: true; interpretation: EnquiryInterpretation } | { ok: false; error: ChatFailure }> {
+  try {
+    const response = await fetch(`${base}/chat/interpret`, {
+      method: "POST",
+      credentials: "omit",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        conversationId: session.conversationId,
+        token: session.token,
+        description,
+      }),
+    });
+    const body = await readJson(response);
+    if (!response.ok || !isInterpretation(body.interpretation)) {
+      return { ok: false, error: failureFor(response.status, body.error) };
+    }
+    return { ok: true, interpretation: body.interpretation };
+  } catch {
+    return { ok: false, error: "network" };
+  }
+}
+
+function isInterpretation(value: unknown): value is EnquiryInterpretation {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Partial<EnquiryInterpretation>;
+  return record.outcome === "matched" || record.outcome === "ambiguous" || record.outcome === "custom";
 }
 
 export function readChatStatus(base: string, session: ChatSession): Promise<ChatResult> {

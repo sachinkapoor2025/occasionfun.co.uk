@@ -1,5 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { GREETING } from "../../../src/lib/chatbot/copy";
+import { acceptEnquiry, interpretRequirement, type EnquiryInterpretation } from "../../../src/lib/chatbot/enquiry";
+import { selectInference } from "../../../src/lib/chatbot/inference";
 import {
   closePatch,
   visitorActivityFields,
@@ -80,6 +82,7 @@ export type ChatDeps = {
   chatbotEnabled?: boolean;
   emailDeliveryEnabled?: boolean;
   compose?: (history: EnquiryTurn[], message: string) => Promise<string>;
+  interpret?: (description: string) => Promise<EnquiryInterpretation>;
 };
 
 type ApiResult = { statusCode: number; headers: Record<string, string>; body: string };
@@ -140,6 +143,7 @@ export function publicConversation(record: ChatRecord) {
       content: message.content,
       createdAt: message.createdAt,
     })),
+    ...(record.enquiry ? { enquiry: record.enquiry } : {}),
   };
 }
 
@@ -310,6 +314,7 @@ export async function handleChat(event: ContactHttpEvent, deps: ChatDeps): Promi
     if (path === "/chat/message") return await postMessage(parsed.value, deps);
     if (path === "/chat/checkpoint") return await checkpoint(parsed.value, deps);
     if (path === "/chat/complete") return await endConversation(parsed.value, deps);
+    if (path === "/chat/interpret") return await interpretEnquiry(parsed.value, deps);
     return json(404, { ok: false, error: "not_found" });
   } catch (error) {
     console.error("Chat request failed", errorName(error));
@@ -499,14 +504,47 @@ async function readStatus(event: ContactHttpEvent, deps: ChatDeps): Promise<ApiR
   return json(200, { ok: true, conversation: publicConversation(record) });
 }
 
+async function defaultInterpret(description: string): Promise<EnquiryInterpretation> {
+  const selection = selectInference({
+    provider: process.env.CHATBOT_INFERENCE_PROVIDER,
+    baseUrl: process.env.CHATBOT_INFERENCE_BASE_URL,
+    apiKey: process.env.CHATBOT_INFERENCE_API_KEY,
+    model: process.env.CHATBOT_INFERENCE_MODEL,
+  });
+  const complete = selection.available
+    ? (system: string, user: string) => selection.provider.complete({ system, messages: [{ role: "user", content: user }] })
+    : undefined;
+  return interpretRequirement(description, complete);
+}
+
+async function interpretEnquiry(body: unknown, deps: ChatDeps): Promise<ApiResult> {
+  const loaded = await loadAuthorised(body, deps);
+  if (isResult(loaded)) return loaded;
+  const description = body && typeof body === "object" && "description" in body ? String(body.description ?? "") : "";
+  if (!description.trim() || description.length > 2_000) return json(400, { ok: false, error: "invalid_enquiry" });
+  if (body && typeof body === "object" && ("visitorId" in body || "sessionId" in body || "eventId" in body)) {
+    return json(400, { ok: false, error: "invalid_enquiry" });
+  }
+  const interpret = deps.interpret ?? defaultInterpret;
+  const interpretation = await interpret(description.trim());
+  return json(200, { ok: true, interpretation });
+}
+
 async function endConversation(body: unknown, deps: ChatDeps): Promise<ApiResult> {
   const loaded = await loadAuthorised(body, deps);
   if (isResult(loaded)) return loaded;
   let record = loaded.record;
   const now = (deps.now ?? (() => new Date()))();
+  if (body && typeof body === "object" && ("visitorId" in body || "sessionId" in body || "eventId" in body)) {
+    return json(400, { ok: false, error: "invalid_enquiry" });
+  }
+  const supplied = body && typeof body === "object" && "enquiry" in body ? body.enquiry : undefined;
+  const enquiry = supplied === undefined ? null : acceptEnquiry(supplied, now.toISOString());
+  if (supplied !== undefined && !enquiry) return json(400, { ok: false, error: "invalid_enquiry" });
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const patch = closePatch(record, now, "MANUAL");
     if (!patch) return json(200, { ok: true, conversation: publicConversation(record) });
+    if (enquiry) patch.enquiry = enquiry;
     const updated = await deps.store.completeWithOutbox(record.conversationId, CHAT_ACTIVE, patch, {
       expectedClosureGeneration: record.closureGeneration,
       expectedActivityVersion: record.activityVersion,

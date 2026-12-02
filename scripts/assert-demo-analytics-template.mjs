@@ -16,7 +16,30 @@ export const PRESERVED_DEMO_ANALYTICS_IDS = [
   "TrafficStatsTable",
 ];
 
-export const COLLECTOR_CODE_URI =
+/**
+ * Non-key attributes on the deployed by-event-day index.
+ * DynamoDB cannot change this list in place. visitorId is omitted because
+ * it is the table partition key and is projected automatically.
+ */
+export const PAGE_VIEW_INDEX_ATTRIBUTES = [
+  "expiresAt",
+  "eventId",
+  "sessionId",
+  "pagePath",
+  "source",
+  "referrerHost",
+  "utmSource",
+  "utmMedium",
+  "utmCampaign",
+  "utmTerm",
+  "utmContent",
+  "deviceCategory",
+  "browserCategory",
+  "occurredAt",
+];
+
+export const INGEST_CODE_URI = "CodeUri: analytics-dist/";
+export const RETIRED_COLLECTOR_CODE_URI =
   "s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448";
 
 const DEMO_ROUTES = [
@@ -37,9 +60,10 @@ const PRODUCTION_OMISSIONS = [
   "analytics-measure-dist/",
   "analytics-report-dist/",
   "analytics-activity-dist/",
+  "analytics-dist/",
   "occasionfun-co-uk-demo-analytics-activity",
   "DeployAdminActivity",
-  COLLECTOR_CODE_URI,
+  RETIRED_COLLECTOR_CODE_URI,
 ];
 
 export function resourceBlock(template, logicalId) {
@@ -54,6 +78,13 @@ function routeWindow(template, route) {
   const at = template.indexOf(`${route}:`);
   if (at === -1) return "";
   return template.slice(at, at + 800);
+}
+
+function pageViewProjectedAttributes(block) {
+  const start = block.indexOf("NonKeyAttributes:");
+  const end = block.indexOf("PointInTimeRecoverySpecification:");
+  if (start === -1 || end < start) return [];
+  return [...block.slice(start, end).matchAll(/^\s+- ([A-Za-z0-9]+)\s*$/gm)].map((match) => match[1]);
 }
 
 function measurementFlag(template) {
@@ -109,9 +140,30 @@ export function assertDemoAnalyticsTemplate(template, label = "Demo template") {
     errors.push(`${label} must set AGGREGATE_MEASUREMENT_ENABLED to the string false exactly once.`);
   }
   const ingest = resourceBlock(template, "AnalyticsIngestFunction");
-  const collectorUses = ingest ? ingest.split(COLLECTOR_CODE_URI).length - 1 : 0;
-  if (!ingest || collectorUses !== 1 || ingest.includes("CodeUri: analytics-dist/")) {
-    errors.push(`${label} must keep AnalyticsIngestFunction on the deployed collector object.`);
+  const sourceUses = ingest ? ingest.split(INGEST_CODE_URI).length - 1 : 0;
+  const builtUses = ingest ? ingest.split("CodeUri: AnalyticsIngestFunction").length - 1 : 0;
+  const packagedLocally = (sourceUses === 1 && builtUses === 0) || (sourceUses === 0 && builtUses === 1);
+  if (!ingest || !packagedLocally || ingest.includes("s3://") || ingest.includes(RETIRED_COLLECTOR_CODE_URI)) {
+    errors.push(`${label} must package AnalyticsIngestFunction from analytics-dist/ and not from an S3 object.`);
+  }
+  const pages = resourceBlock(template, "PageViewsTable");
+  if (!pages) {
+    errors.push(`${label} is missing PageViewsTable.`);
+  } else {
+    if (!pages.includes("DeletionPolicy: Retain") || !pages.includes("UpdateReplacePolicy: Retain")) {
+      errors.push(`${label} must retain PageViewsTable on deletion and replacement.`);
+    }
+    const indexNames = [...pages.matchAll(/IndexName:\s*([A-Za-z0-9-]+)/g)].map((match) => match[1]);
+    if (indexNames.length !== 1 || indexNames[0] !== "by-event-day") {
+      errors.push(`${label} must keep the single page-view index by-event-day.`);
+    }
+    if (pageViewProjectedAttributes(pages).join(",") !== PAGE_VIEW_INDEX_ATTRIBUTES.join(",")) {
+      errors.push(`${label} must keep the deployed by-event-day projection unchanged.`);
+    }
+    const ttl = pages.slice(pages.indexOf("TimeToLiveSpecification:"));
+    if (!pages.includes("TimeToLiveSpecification:") || !ttl.includes("AttributeName: expiresAt") || !ttl.includes("Enabled: true")) {
+      errors.push(`${label} must keep the 90-day page-view TTL enabled.`);
+    }
   }
   const table = blocks.get("TrafficStatsTable") ?? "";
   if (table && (!table.includes("DeletionPolicy: Retain") || !table.includes("UpdateReplacePolicy: Retain"))) {

@@ -204,6 +204,7 @@ describe("chatbot HTTP API", () => {
     expect(saved?.messages.length).toBeGreaterThan(1);
     expect(store.outboxRecords()).toHaveLength(1);
     expect(store.outboxRecords()[0]?.closureGeneration).toBe(saved?.closureGeneration);
+    expect(saved).not.toHaveProperty("visitorId");
     await handleChat(event("/chat/complete", auth), deps(store, new Date("2026-11-29T12:03:00.000Z"), { emailDeliveryEnabled: true, sendMail }));
     expect(sendMail).not.toHaveBeenCalled();
     expect(store.outboxRecords()).toHaveLength(1);
@@ -581,5 +582,132 @@ describe("chatbot dynamo persistence", () => {
       },
     );
     expect(overflow).toBe("too_large");
+  });
+
+  it("stores a validated enquiry once, rejects an unknown service, and keeps the transcript", async () => {
+    const store = createMemoryChatStore();
+    const created = await bodyOf(
+      await handleChat(
+        event("/chat/start", { name: "Ada Lovelace", email: "ada@example.com", phone: "07700900123", companyName: "Analytical Engines" }),
+        deps(store),
+      ),
+    );
+    const auth = { conversationId: created.conversation!.conversationId, token: created.token };
+    const before = await store.read(auth.conversationId);
+    const rejected = await handleChat(
+      event("/chat/complete", {
+        ...auth,
+        enquiry: { selectedServices: ["not-a-service"], requirementDescription: "A custom build", customRequirement: "", followUps: [] },
+      }),
+      deps(store, new Date("2026-11-29T12:02:00.000Z")),
+    );
+    expect(rejected.statusCode).toBe(400);
+    expect((await store.read(auth.conversationId))?.notificationStatus).toBe("chat-active");
+    expect(store.outboxRecords()).toHaveLength(0);
+    const associated = await handleChat(
+      event("/chat/complete", {
+        ...auth,
+        visitorId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        enquiry: { selectedServices: ["cloud-aws-devops"], requirementDescription: "Move hosting", customRequirement: "", followUps: [] },
+      }),
+      deps(store, new Date("2026-11-29T12:02:00.000Z")),
+    );
+    expect(associated.statusCode).toBe(400);
+    const ended = await handleChat(
+      event("/chat/complete", {
+        ...auth,
+        enquiry: {
+          selectedServices: ["cloud-aws-devops", "ai-solutions"],
+          requirementDescription: "Move hosting and add an assistant",
+          customRequirement: "Also a process the catalogue does not name",
+          followUps: [{ serviceSlug: "cloud-aws-devops", question: "Current hosting?", answer: "A single account" }],
+        },
+      }),
+      deps(store, new Date("2026-11-29T12:03:00.000Z")),
+    );
+    expect(ended.statusCode).toBe(200);
+    const saved = await store.read(auth.conversationId);
+    expect(saved?.enquiry?.selectedServices).toEqual([
+      { slug: "cloud-aws-devops", title: "Cloud, AWS and DevOps" },
+      { slug: "ai-solutions", title: "AI and intelligent solutions" },
+    ]);
+    expect(saved?.enquiry?.requirementDescription).toBe("Move hosting and add an assistant");
+    expect(saved?.messages).toEqual(before?.messages);
+    expect(saved?.expiresAt).toBe(before?.expiresAt);
+    expect(saved).not.toHaveProperty("visitorId");
+    expect(store.outboxRecords()).toHaveLength(1);
+    const repeat = await handleChat(
+      event("/chat/complete", {
+        ...auth,
+        enquiry: {
+          selectedServices: ["wordpress-web"],
+          requirementDescription: "A second submission",
+          customRequirement: "",
+          followUps: [],
+        },
+      }),
+      deps(store, new Date("2026-11-29T12:04:00.000Z")),
+    );
+    expect(repeat.statusCode).toBe(200);
+    expect((await store.read(auth.conversationId))?.enquiry?.selectedServices[0]?.slug).toBe("cloud-aws-devops");
+    expect(store.outboxRecords()).toHaveLength(1);
+    const text = transcriptText(saved!);
+    expect(text).toContain("Cloud, AWS and DevOps (cloud-aws-devops)");
+    expect(text).toContain("Also a process the catalogue does not name");
+  });
+
+  it("interprets a published service for an authorised conversation and leaves the record unchanged", async () => {
+    const store = createMemoryChatStore();
+    const created = await bodyOf(
+      await handleChat(
+        event("/chat/start", { name: "Ada Lovelace", email: "ada@example.com", phone: "07700900123", companyName: "" }),
+        deps(store),
+      ),
+    );
+    const auth = { conversationId: created.conversation!.conversationId, token: created.token };
+    const before = await store.read(auth.conversationId);
+    const missingToken = await handleChat(
+      event("/chat/interpret", { conversationId: auth.conversationId, description: "We need an AWS migration" }),
+      deps(store),
+    );
+    expect(missingToken.statusCode).toBe(404);
+    const wrongToken = await handleChat(
+      event("/chat/interpret", { ...auth, token: "not-the-conversation-token", description: "We need an AWS migration" }),
+      deps(store),
+    );
+    expect(wrongToken.statusCode).toBe(404);
+    const empty = await handleChat(event("/chat/interpret", { ...auth, description: "   " }), deps(store));
+    expect(empty.statusCode).toBe(400);
+    const oversized = await handleChat(event("/chat/interpret", { ...auth, description: "a".repeat(2001) }), deps(store));
+    expect(oversized.statusCode).toBe(400);
+    const associated = await handleChat(
+      event("/chat/interpret", {
+        ...auth,
+        visitorId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        description: "We need an AWS migration",
+      }),
+      deps(store),
+    );
+    expect(associated.statusCode).toBe(400);
+    const matched = await handleChat(
+      event("/chat/interpret", { ...auth, description: "We need an AWS migration" }),
+      deps(store),
+    );
+    expect(matched.statusCode).toBe(200);
+    const body = JSON.parse(matched.body) as {
+      ok: boolean;
+      token?: string;
+      interpretation: { outcome: string; services: Array<{ slug: string }>; customRequirement: string | null };
+    };
+    expect(body.ok).toBe(true);
+    expect(body.token).toBeUndefined();
+    expect(body.interpretation.outcome).toBe("matched");
+    expect(body.interpretation.services.map((service) => service.slug)).toEqual(["cloud-aws-devops"]);
+    expect(body.interpretation.customRequirement).toBeNull();
+    expect(matched.body).not.toContain("visitorId");
+    expect(matched.body).not.toContain("We need an AWS migration");
+    expect(matched.body).not.toContain(created.token ?? "");
+    expect(await store.read(auth.conversationId)).toEqual(before);
+    expect(store.outboxRecords()).toHaveLength(0);
   });
 });

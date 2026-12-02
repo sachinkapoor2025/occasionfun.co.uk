@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { assertIngestBundle, INGEST_CONTRACT_MARKERS } from "../scripts/assert-analytics-ingest-bundle.mjs";
 import { findUnsafeChanges } from "../scripts/assert-safe-change-set.mjs";
 import {
-  COLLECTOR_CODE_URI,
+  INGEST_CODE_URI,
+  RETIRED_COLLECTOR_CODE_URI,
   PRESERVED_DEMO_ANALYTICS_IDS,
   assertDemoAnalyticsTemplate,
   assertProductionOmitsDemoAnalytics,
@@ -45,15 +47,26 @@ describe("demo analytics template guard", () => {
     const retainedTable = template.replace(/(TrafficStatsTable:[\s\S]*?DeletionPolicy:) Retain/, "$1 Delete");
     expect(retainedTable).not.toBe(template);
     expect(() => assertDemoAnalyticsTemplate(retainedTable, "table")).toThrow(/retain TrafficStatsTable/);
-    expect(() => assertDemoAnalyticsTemplate(template.replace(COLLECTOR_CODE_URI, "s3://example/other"), "collector")).toThrow(
-      /deployed collector object/,
+    expect(() => assertDemoAnalyticsTemplate(template.replace(INGEST_CODE_URI, "CodeUri: s3://example/other"), "collector")).toThrow(
+      /analytics-dist/,
     );
+    expect(template).not.toContain(RETIRED_COLLECTOR_CODE_URI);
+    expect(() =>
+      assertDemoAnalyticsTemplate(template.replace(INGEST_CODE_URI, "CodeUri: AnalyticsIngestFunction"), "built"),
+    ).not.toThrow();
     expect(() =>
       assertDemoAnalyticsTemplate(
         template.replace('AGGREGATE_MEASUREMENT_ENABLED: "false"', 'AGGREGATE_MEASUREMENT_ENABLED: "true"'),
         "flag",
       ),
     ).toThrow(/string false exactly once/);
+    const newline = template.includes("\r\n") ? "\r\n" : "\n";
+    const widened = template.replace(
+      `              - occurredAt${newline}`,
+      `              - occurredAt${newline}              - eventType${newline}`,
+    );
+    expect(widened).not.toBe(template);
+    expect(() => assertDemoAnalyticsTemplate(widened, "projection")).toThrow(/by-event-day projection/);
   });
 
   it("keeps summary authorization and treats every preserved removal or collector modification as unsafe", () => {
@@ -84,8 +97,22 @@ describe("demo analytics template guard", () => {
           },
         ],
         { mode: "update", environment: "demo", analyticsDeployment: "enabled" },
+      ),
+    ).toEqual([]);
+    expect(
+      findUnsafeChanges(
+        [
+          {
+            ResourceChange: {
+              Action: "Modify",
+              LogicalResourceId: "AnalyticsIngestFunction",
+              Replacement: "True",
+            },
+          },
+        ],
+        { mode: "update", environment: "demo", analyticsDeployment: "enabled" },
       )[0]?.reasons,
-    ).toContain("existing analytics collector would be modified");
+    ).toContain("analytics collector update must be a non-replacing demo code change");
   });
 
   it("runs the same template check from the deploy script and both GitHub package stages", () => {
@@ -105,5 +132,10 @@ describe("demo analytics template guard", () => {
     );
     expect(workflow).toContain("node ../../scripts/assert-demo-analytics-template.mjs --template template.demo.yaml");
     expect(workflow).toContain("node ../../scripts/assert-demo-analytics-template.mjs --template .aws-sam/build/template.yaml");
+    expect(workflow).toContain("node scripts/assert-analytics-ingest-bundle.mjs --bundle infra/contact-api/.aws-sam/build/AnalyticsIngestFunction/handler.js");
+    expect(workflow).toContain("node ../../scripts/assert-analytics-ingest-bundle.mjs --bundle .aws-sam/build/AnalyticsIngestFunction/handler.js");
+    expect(workflow).not.toContain("SAM rebuilt the existing analytics collector.");
+    expect(() => assertIngestBundle("engagement interaction", "sample")).toThrow(/activeMs/);
+    expect(() => assertIngestBundle(INGEST_CONTRACT_MARKERS.join("\n"), "sample")).not.toThrow();
   });
 });

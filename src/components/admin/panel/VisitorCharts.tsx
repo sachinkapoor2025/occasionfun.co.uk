@@ -166,7 +166,7 @@ function Overview({
           icon={<Users className="h-4 w-4" aria-hidden="true" />}
           label="Unique visitors"
           value={figure(visitors.summary.recordedVisitors)}
-          detail="Distinct visitors with an analytics consent record in this London period."
+          detail="Consent-based visitors for the selected dates, page, and source. This is not total website visitors. Device and browser filters do not change this count."
           comparison={visitorComparison}
           extra={
             visitors.summary.returningVisitors === null
@@ -178,7 +178,14 @@ function Overview({
           icon={<Eye className="h-4 w-4" aria-hidden="true" />}
           label="Page views"
           value={figure(pages.summary.pageViews)}
-          detail="Consent-based page views in this London period."
+          detail="Consent-based page views for the selected dates, page, source, device, and browser. Engagement events are not included."
+          extra={
+            pages.summary.activeMs === undefined
+              ? "Active engagement is not available from this response."
+              : pages.summary.activeMs === null
+                ? "Active engagement could not be calculated."
+                : `Active engagement: ${Math.round(pages.summary.activeMs / 1000)} seconds while pages were visible.`
+          }
           comparison={viewComparison}
         />
         <Kpi

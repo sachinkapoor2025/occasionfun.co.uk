@@ -226,6 +226,12 @@ Resources:
             ApiId: !Ref ContactHttpApi
             Path: /chat/status
             Method: GET
+        PostChatInterpret:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/interpret
+            Method: POST
   # END DEMO CHAT ROUTES
 
   ContactRetryFunction:
@@ -1288,6 +1294,9 @@ Resources:
               KeyType: HASH
             - AttributeName: eventSort
               KeyType: RANGE
+          # This projection is the deployed index. DynamoDB cannot add projected
+          # attributes in place, and visitorId is already projected because it is
+          # the table key. Engagement fields are read from the base table.
           Projection:
             ProjectionType: INCLUDE
             NonKeyAttributes:
@@ -1373,9 +1382,9 @@ Resources:
       Architectures:
         - arm64
       MemorySize: 256
-      # The deployed collector artifact. SAM build skips an s3:// CodeUri, and
-      # sam package returns that URL unchanged instead of uploading analytics-dist/.
-      CodeUri: s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448
+      # Built from infra/analytics and staged at analytics-dist/. SAM build
+      # packages this directory, and a future Demo deploy uploads that package.
+      CodeUri: analytics-dist/
       Timeout: 10
       Description: Public demo ingestion for first-party page views. No leads access.
       Environment:
@@ -1577,7 +1586,9 @@ Resources:
               - Effect: Allow
                 Action:
                   - dynamodb:BatchGetItem
-                Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-visitors
+                Resource:
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-visitors
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-page-views
 
   AnalyticsActivityFunction:
     Type: AWS::Serverless::Function

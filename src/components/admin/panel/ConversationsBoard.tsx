@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { currentAccessToken } from "@/lib/admin/auth";
+import { categoryForSlug } from "@/lib/chatbot/enquiry";
 import {
   conversationFilters,
   fetchConversation,
@@ -273,13 +274,15 @@ function ConversationDetailView({ id, onUnauthorised }: { id: string; onUnauthor
       <h2 className="font-display text-2xl text-navy-900">{state.name}</h2>
       <p className="text-sm leading-6 text-slate-600">
         {state.email} · {state.phone}
-        {state.companyName ? ` · ${state.companyName}` : ""}
       </p>
+      <p className="text-sm text-slate-700">Company {state.companyName?.trim() || "Not provided"}</p>
       <p className="break-all text-sm text-slate-600">Conversation {state.conversationId}</p>
       <p className="text-sm text-slate-600">
         {state.status} · {state.closureReason ?? "No closure reason"} · Notification {state.notificationStatus}
         {state.outboxStatus ? ` · Outbox ${state.outboxStatus.replace("chat-outbox-", "")}` : ""}
       </p>
+      <EnquirySummary enquiry={state.enquiry} />
+      <h3 className="text-sm font-semibold text-navy-900">Conversation</h3>
       <ol className="space-y-3">
         {state.messages.map((message) => (
           <li key={message.messageId} className="rounded-md bg-white px-3 py-2">
@@ -291,6 +294,45 @@ function ConversationDetailView({ id, onUnauthorised }: { id: string; onUnauthor
         ))}
       </ol>
     </article>
+  );
+}
+
+function EnquirySummary({ enquiry }: { enquiry: ConversationDetail["enquiry"] | undefined }) {
+  const value = enquiry ?? null;
+  return (
+    <section className="space-y-2 rounded-md border border-slate-200 bg-white p-3">
+      <h3 className="text-sm font-semibold text-navy-900">Enquiry</h3>
+      <p className="text-sm text-slate-700">
+        Status {value ? "Submitted" : "Not provided"}
+        {value ? ` · ${formatTime(value.submittedAt)}` : ""}
+      </p>
+      <p className="text-sm text-slate-700">
+        Services{" "}
+        {value && value.selectedServices.length > 0
+          ? value.selectedServices
+              .map((service) => {
+                const category = categoryForSlug(service.slug);
+                return category ? `${service.title} (${category})` : service.title;
+              })
+              .join(", ")
+          : "Not provided"}
+      </p>
+      <p className="text-sm text-slate-700">Custom requirement {value?.customRequirement?.trim() || "Not provided"}</p>
+      <p className="whitespace-pre-wrap text-sm text-slate-700">
+        Description {value?.requirementDescription?.trim() || "Not provided"}
+      </p>
+      {value && value.followUps.length > 0 ? (
+        <ul className="space-y-1 text-sm text-slate-700">
+          {value.followUps.map((item) => (
+            <li key={`${item.serviceSlug ?? "custom"}-${item.question}`}>
+              {item.question} {item.answer.trim() || "Not provided"}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-slate-700">Follow-up answers Not provided</p>
+      )}
+    </section>
   );
 }
 
