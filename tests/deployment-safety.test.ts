@@ -801,6 +801,28 @@ describe("change set safety", () => {
     expect(findUnsafeChanges(chatScheduleChanges(), chatScheduleOptions(realTemplate))).toEqual([]);
   });
 
+  it("allows an in-place function update and rejects a function property that must be recreated", () => {
+    const templateText = chatScheduleTemplate([chatDispatchPermission, chatIdlePermission]);
+    const options = chatScheduleOptions(templateText);
+    const inPlace = chatScheduleChanges();
+    for (const spec of [chatDispatchPermission, chatIdlePermission]) {
+      const fn = inPlace.find((change) => change.ResourceChange.LogicalResourceId === spec.functionLogicalId);
+      fn?.ResourceChange.Details?.push(chatReferenceDetail("Environment", "LeadsTable", "Never"));
+    }
+    expect(findUnsafeChanges(inPlace, options)).toEqual([]);
+
+    const recreated = chatScheduleChanges();
+    const fn = recreated.find((change) => change.ResourceChange.LogicalResourceId === chatIdlePermission.functionLogicalId);
+    if (!fn) throw new Error("missing idle function");
+    fn.ResourceChange.Details = [chatReferenceDetail("FunctionName", chatIdlePermission.functionLogicalId, "Always")];
+    const findings = findUnsafeChanges(recreated, options);
+    expect(findings.map((finding) => finding.logicalId)).toContain(chatIdlePermission.logicalId);
+    expect(findings.find((finding) => finding.logicalId === chatIdlePermission.logicalId)?.reasons).toContain(
+      "chat schedule permission exception was not proven",
+    );
+    expect(findings.map((finding) => finding.logicalId)).not.toContain(chatDispatchPermission.logicalId);
+  });
+
   it("rejects an unrelated conditional permission and an unrelated logical ID", () => {
     const templateText = chatScheduleTemplate([chatDispatchPermission, chatIdlePermission]);
     const options = chatScheduleOptions(templateText);
@@ -839,6 +861,25 @@ describe("change set safety", () => {
     expect(otherResource.map((finding) => finding.logicalId)).toEqual(["ContactFunction"]);
     expect(otherResource[0]?.reasons).toContain("replacement");
     expect(otherResource[0]?.reasons).not.toContain("chat schedule permission exception was not proven");
+
+    const unsafePermission = findUnsafeChanges(
+      [
+        {
+          ResourceChange: {
+            Action: "Modify",
+            LogicalResourceId: "ChatEmailWorkerInvokePermission",
+            PhysicalResourceId: "some-other-statement",
+            ResourceType: "AWS::Lambda::Permission",
+            Replacement: "Conditional",
+            Details: [chatReferenceDetail("SourceArn", "ChatEmailWorkerSchedule.Arn", "Always")],
+          },
+        },
+      ],
+      options,
+    );
+    expect(unsafePermission.map((finding) => finding.logicalId)).toEqual(["ChatEmailWorkerInvokePermission"]);
+    expect(unsafePermission[0]?.reasons).toContain("replacement");
+    expect(unsafePermission[0]?.reasons).not.toContain("chat schedule permission exception was not proven");
   });
 
   it("rejects replacement of either chat permission and any extra permission property", () => {

@@ -386,12 +386,12 @@ function scheduleReferenceIsStable(resource, spec) {
   return true;
 }
 
-function functionReferenceIsStable(resource, spec) {
+function functionReferenceIsStable(resource) {
   const details = detailList(resource);
   if (!details) return false;
-  return details.every(
-    (detail) => detail?.Target?.Name === "Code" && detail?.Target?.RequiresRecreation === "Never",
-  );
+  // An in-place function update does not change the ARN targeted by the schedule.
+  // Code, environment, and role updates are Never. A property that must be recreated is not.
+  return details.every((detail) => detail?.Target?.RequiresRecreation === "Never");
 }
 
 function isProvenChatSchedulePermission(resource, changes, mode, environment, evidence) {
@@ -420,7 +420,7 @@ function isProvenChatSchedulePermission(resource, changes, mode, environment, ev
   if ((fn.Action ?? "") !== "Modify" || (fn.Replacement ?? "") !== "False") return false;
   if ((fn.ResourceType ?? "") !== "AWS::Lambda::Function") return false;
   if ((fn.PhysicalResourceId ?? "") !== spec.functionName) return false;
-  if (!functionReferenceIsStable(fn, spec)) return false;
+  if (!functionReferenceIsStable(fn)) return false;
 
   const fullSpec = { ...spec, logicalId };
   if (!templateProvesChatSchedule(evidence.templateText, fullSpec)) return false;
@@ -512,8 +512,9 @@ export function loadChatScheduleEvidence() {
  * A demo update may also leave ChatDispatchFunctionInvokePermission and
  * ChatIdleFunctionInvokePermission as Conditional only when the change set,
  * the SAM template, and the deployed rule and resource policy prove that
- * SourceArn still names the existing schedule rule. Every other conditional
- * replacement is refused.
+ * SourceArn still names the existing schedule rule. The function update must
+ * stay in place: every function detail must have RequiresRecreation Never.
+ * Every other conditional replacement is refused.
  * Protected logical ids: LeadsTable, ContactFunction, ContactRetryFunction,
  * ContactHttpApi, ContactLogGroup, ContactRetryLogGroup.
  * A create change set may add resources and still may not remove or replace them.
