@@ -19,6 +19,7 @@ import {
   inspectJobs,
   isExactCommit,
   normalizeJob,
+  assertAmplifyTarget,
   planAutoBuildChange,
   planRelease,
   readJobPage,
@@ -1509,6 +1510,29 @@ describe("GitHub Actions workflows", () => {
     expect(pipeline).not.toContain("NEXT_PUBLIC_ANALYTICS_MEASURE_URL");
     expect(pipeline).not.toContain("AGGREGATE_MEASUREMENT_ENABLED");
     expect(pipeline).toContain("vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'");
+    expect(
+      pipeline.match(
+        /if: success\(\) && github.event_name == 'push' && github.ref == 'refs\/heads\/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'/g,
+      ),
+    ).toHaveLength(4);
+    const hold = pipeline.slice(
+      pipeline.indexOf("  hold-production-amplify:"),
+      pipeline.indexOf("  deploy-production-platform:"),
+    );
+    const publish = pipeline.slice(
+      pipeline.indexOf("  publish-production:"),
+      pipeline.indexOf("  smoke-test:"),
+    );
+    expect(hold).toContain("production-disable-auto-build");
+    expect(hold).not.toContain("production-release");
+    expect(hold).toContain("796174527529");
+    expect(hold.indexOf("production-disable-auto-build")).toBeGreaterThan(hold.indexOf("get-caller-identity"));
+    expect(publish.indexOf("update-branch")).toBeLessThan(publish.indexOf("production-release"));
+    expect(publish).toContain("796174527529");
+    const contactDeploy = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
+    expect(contactDeploy).toContain("EnableTerminationProtection");
+    expect(contactDeploy).not.toContain("occasionfun-prod-contact-stack-policy.json");
+    expect(contactDeploy).not.toContain("update-termination-protection");
     expect(production).not.toContain(DEMO.endpoint);
     expect(production).not.toContain(DEMO.table);
   });
@@ -1724,26 +1748,26 @@ describe("Amplify single publisher", () => {
 
   it("continues when auto-build is already disabled", () => {
     expect(
-      planAutoBuildChange({ branchName: "demo", enableAutoBuild: false }, idle, sha).action,
+      planAutoBuildChange({ branchName: "demo", enableAutoBuild: false }, idle, sha, "demo").action,
     ).toBe("already-disabled");
-    expect(verifyAutoBuildDisabled({ branchName: "demo", enableAutoBuild: false }).ok).toBe(true);
+    expect(verifyAutoBuildDisabled({ branchName: "demo", enableAutoBuild: false }, "demo").ok).toBe(true);
   });
 
   it("disables auto-build when it is enabled and no other commit is running", () => {
-    expect(planAutoBuildChange({ branchName: "demo", enableAutoBuild: true }, idle, sha).action).toBe(
+    expect(planAutoBuildChange({ branchName: "demo", enableAutoBuild: true }, idle, sha, "demo").action).toBe(
       "disable",
     );
-    expect(planAutoBuildChange({ branchName: "main", enableAutoBuild: true }, idle, sha).action).toBe(
+    expect(planAutoBuildChange({ branchName: "main", enableAutoBuild: true }, idle, sha, "demo").action).toBe(
       "fail",
     );
   });
 
   it("fails auto-build verification when the setting is missing or still enabled", () => {
     expect(
-      planAutoBuildChange({ branchName: "demo", enableAutoBuild: undefined }, idle, sha).reason,
+      planAutoBuildChange({ branchName: "demo", enableAutoBuild: undefined }, idle, sha, "demo").reason,
     ).toBe("Amplify enableAutoBuild is unavailable.");
-    expect(verifyAutoBuildDisabled({ branchName: "demo", enableAutoBuild: true }).ok).toBe(false);
-    expect(verifyAutoBuildDisabled({ branchName: "main", enableAutoBuild: false }).ok).toBe(false);
+    expect(verifyAutoBuildDisabled({ branchName: "demo", enableAutoBuild: true }, "demo").ok).toBe(false);
+    expect(verifyAutoBuildDisabled({ branchName: "main", enableAutoBuild: false }, "demo").ok).toBe(false);
   });
 
   it("accepts a job list that omits commit ids and never treats those jobs as this commit", () => {
@@ -1757,19 +1781,20 @@ describe("Amplify single publisher", () => {
     ).toBe(true);
     expect(inspectJobs([]).ok).toBe(true);
     expect(
-      planAutoBuildChange({ branchName: "demo", enableAutoBuild: true }, [], sha).action,
+      planAutoBuildChange({ branchName: "demo", enableAutoBuild: true }, [], sha, "demo").action,
     ).toBe("disable");
     expect(
-      planAutoBuildChange({ branchName: "demo", enableAutoBuild: false }, [omitted], sha).action,
+      planAutoBuildChange({ branchName: "demo", enableAutoBuild: false }, [omitted], sha, "demo").action,
     ).toBe("already-disabled");
     expect(
-      planAutoBuildChange({ branchName: "demo", enableAutoBuild: true }, [omitted], sha).action,
+      planAutoBuildChange({ branchName: "demo", enableAutoBuild: true }, [omitted], sha, "demo").action,
     ).toBe("disable");
     expect(
       planAutoBuildChange(
         { branchName: "demo", enableAutoBuild: true },
         [{ jobId: "manual", commitId: "", status: "RUNNING", endTime: "" }],
         sha,
+        "demo",
       ),
     ).toMatchObject({ action: "wait", reason: "unattributed-build-still-running" });
     expect(
@@ -1777,6 +1802,7 @@ describe("Amplify single publisher", () => {
         { branchName: "demo", enableAutoBuild: true },
         [{ jobId: "prefix", commitId: sha.slice(0, 12), status: "RUNNING", endTime: "" }],
         sha,
+        "demo",
       ).action,
     ).toBe("wait");
     expect(
@@ -1826,6 +1852,7 @@ describe("Amplify single publisher", () => {
         { branchName: "demo", enableAutoBuild: true },
         [{ jobId: "older", commitId: other, status: "RUNNING", endTime: "" }],
         sha,
+        "demo",
       ),
     ).toMatchObject({ action: "wait", reason: "older-build-still-running" });
   });
@@ -1848,6 +1875,42 @@ describe("Amplify single publisher", () => {
         sha,
       ).reason,
     ).toBe("Amplify job completion time is unavailable.");
+  });
+
+  it("accepts only the exact demo and main branches for their own operations", () => {
+    const branch = (branchName: string, enableAutoBuild = false, appId = "d2oib89bmco9su") => ({
+      branchName,
+      enableAutoBuild,
+      appId,
+    });
+    expect(planAutoBuildChange(branch("demo", false), idle, sha, "demo").action).toBe("already-disabled");
+    expect(verifyAutoBuildDisabled(branch("demo"), "demo").ok).toBe(true);
+    expect(planAutoBuildChange(branch("main", false), idle, sha, "production").action).toBe("already-disabled");
+    expect(verifyAutoBuildDisabled(branch("main"), "production").ok).toBe(true);
+    expect(planAutoBuildChange(branch("main", true), idle, sha, "demo").reason).toBe(
+      "Refusing to change an Amplify branch other than demo.",
+    );
+    expect(planAutoBuildChange(branch("demo", true), idle, sha, "production").reason).toBe(
+      "Refusing to change an Amplify branch other than main.",
+    );
+    const unrelatedBranches = ["master", "demo-test", "main-test", "feature"];
+    for (const branchName of unrelatedBranches) {
+      expect(planAutoBuildChange(branch(branchName, true), idle, sha, "production").action).toBe("fail");
+      expect(planAutoBuildChange(branch(branchName, true), idle, sha, "demo").action).toBe("fail");
+      expect(assertAmplifyTarget("production", "d2oib89bmco9su", branchName).ok).toBe(false);
+      expect(assertAmplifyTarget("demo", "d2oib89bmco9su", branchName).ok).toBe(false);
+    }
+    expect(assertAmplifyTarget("staging", "d2oib89bmco9su", "main").reason).toBe(
+      "Amplify environment is not demo or production.",
+    );
+    expect(planAutoBuildChange(branch("main", false), idle, sha, "staging").action).toBe("fail");
+    expect(assertAmplifyTarget("production", "another-app", "main").reason).toBe(
+      "Amplify app id must stay the existing app.",
+    );
+    expect(assertAmplifyTarget("demo", "another-app", "demo").ok).toBe(false);
+    expect(planAutoBuildChange(branch("demo", false, "another-app"), idle, sha, "demo").action).toBe("fail");
+    expect(assertAmplifyTarget("demo", "d2oib89bmco9su", "demo").ok).toBe(true);
+    expect(assertAmplifyTarget("production", "d2oib89bmco9su", "main").ok).toBe(true);
   });
 
   it("does not call Amplify when the release command is omitted", () => {
@@ -2243,7 +2306,7 @@ describe("CloudFormation execution role", () => {
 describe("deploy script stable stack statuses", () => {
   const deployScript = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
   const statusCase = deployScript.match(
-    /case "\$stack_status" in\r?\n\s+(CREATE_COMPLETE\|UPDATE_COMPLETE\|UPDATE_ROLLBACK_COMPLETE\|IMPORT_COMPLETE)\)\r?\n\s+require_identity\r?\n\s+change_mode="update"\r?\n\s+;;\r?\n\s+\*\)\r?\n\s+echo "Stack \$\{STACK_NAME\} is \$\{stack_status:-unavailable\}\. Refusing to create a change set\."\r?\n\s+exit 1/,
+    /case "\$stack_status" in\r?\n\s+(CREATE_COMPLETE\|UPDATE_COMPLETE\|UPDATE_ROLLBACK_COMPLETE\|IMPORT_COMPLETE)\)\r?\n\s+require_identity\r?\n\s+if \[ "\$ENVIRONMENT" = "prod" \] \|\| \[ "\$ENVIRONMENT" = "platform" \]; then\r?\n\s+require_termination_protection\r?\n\s+fi\r?\n\s+change_mode="update"\r?\n\s+;;\r?\n\s+\*\)\r?\n\s+echo "Stack \$\{STACK_NAME\} is \$\{stack_status:-unavailable\}\. Refusing to create a change set\."\r?\n\s+exit 1/,
   );
 
   function decision(status: string): "update" | "refuse" {

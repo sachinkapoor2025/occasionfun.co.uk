@@ -172,15 +172,38 @@ export function deploymentIsFinal(jobs, sha) {
   return { ok: true, jobId: latest.jobId };
 }
 
-export function planAutoBuildChange(branch, jobs, sha) {
+export function amplifyTarget(environment) {
+  if (environment === "demo") return { appId: DEMO.amplifyAppId, branch: DEMO.amplifyBranch };
+  if (environment === "production") return { appId: PRODUCTION.amplifyAppId, branch: PRODUCTION.amplifyBranch };
+  return null;
+}
+
+export function assertAmplifyTarget(environment, appId, branchName) {
+  const target = amplifyTarget(environment);
+  if (!target) {
+    return { ok: false, reason: "Amplify environment is not demo or production." };
+  }
+  if (appId !== target.appId) {
+    return { ok: false, reason: "Amplify app id must stay the existing app." };
+  }
+  if (branchName !== target.branch) {
+    return {
+      ok: false,
+      reason: `Refusing to change an Amplify branch other than ${target.branch}.`,
+    };
+  }
+  return { ok: true, appId: target.appId, branch: target.branch };
+}
+
+export function planAutoBuildChange(branch, jobs, sha, environment) {
   const inspected = inspectJobs(jobs);
   if (!inspected.ok) return { action: "fail", reason: inspected.reason };
   if (!isExactCommit(sha, sha)) {
     return { action: "fail", reason: "GitHub SHA must be a full 40-character commit id." };
   }
-  if (!branch || branch.branchName !== DEMO.amplifyBranch) {
-    return { action: "fail", reason: "Refusing to change an Amplify branch other than demo." };
-  }
+  const target = amplifyTarget(environment);
+  const decision = assertAmplifyTarget(environment, branch?.appId ?? target?.appId, branch?.branchName);
+  if (!decision.ok) return { action: "fail", reason: decision.reason };
   if (typeof branch.enableAutoBuild !== "boolean") {
     return { action: "fail", reason: "Amplify enableAutoBuild is unavailable." };
   }
@@ -190,12 +213,15 @@ export function planAutoBuildChange(branch, jobs, sha) {
   return { action: "disable" };
 }
 
-export function verifyAutoBuildDisabled(branch) {
-  if (!branch || branch.branchName !== DEMO.amplifyBranch || typeof branch.enableAutoBuild !== "boolean") {
+export function verifyAutoBuildDisabled(branch, environment) {
+  const target = amplifyTarget(environment);
+  const decision = assertAmplifyTarget(environment, branch?.appId ?? target?.appId, branch?.branchName);
+  if (!decision.ok) return decision;
+  if (typeof branch?.enableAutoBuild !== "boolean") {
     return { ok: false, reason: "Amplify branch configuration is unavailable." };
   }
   if (branch.enableAutoBuild !== false) {
-    return { ok: false, reason: "Amplify auto-build is still enabled for the demo branch." };
+    return { ok: false, reason: `Amplify auto-build is still enabled for the ${decision.branch} branch.` };
   }
   return { ok: true };
 }
@@ -268,36 +294,16 @@ function awsJson(args) {
   }
 }
 
-function requireDemoContext() {
+function requireReleaseContext(environment) {
   const sha = process.env.GITHUB_SHA ?? "";
   if (!isExactCommit(sha, sha)) {
     throw new Error("GITHUB_SHA must be the full 40-character commit id.");
   }
-  if (process.env.AMPLIFY_APP_ID !== DEMO.amplifyAppId) {
-    throw new Error("Amplify app id must stay the existing demo app.");
-  }
-  if (process.env.AMPLIFY_BRANCH !== DEMO.amplifyBranch) {
-    throw new Error("Amplify branch must stay demo.");
-  }
+  const decision = assertAmplifyTarget(environment, process.env.AMPLIFY_APP_ID, process.env.AMPLIFY_BRANCH);
+  if (!decision.ok) throw new Error(decision.reason);
   const region = process.env.AWS_REGION || AWS_REGION;
   if (region !== AWS_REGION) throw new Error("Amplify region must stay eu-west-2.");
-  return { sha, appId: DEMO.amplifyAppId, branch: DEMO.amplifyBranch, region };
-}
-
-function requireProductionContext() {
-  const sha = process.env.GITHUB_SHA ?? "";
-  if (!isExactCommit(sha, sha)) {
-    throw new Error("GITHUB_SHA must be the full 40-character commit id.");
-  }
-  if (process.env.AMPLIFY_APP_ID !== PRODUCTION.amplifyAppId) {
-    throw new Error("Amplify app id must stay the existing app.");
-  }
-  if (process.env.AMPLIFY_BRANCH !== PRODUCTION.amplifyBranch) {
-    throw new Error("Production Amplify branch must stay main.");
-  }
-  const region = process.env.AWS_REGION || AWS_REGION;
-  if (region !== AWS_REGION) throw new Error("Amplify region must stay eu-west-2.");
-  return { sha, appId: PRODUCTION.amplifyAppId, branch: PRODUCTION.amplifyBranch, region };
+  return { sha, appId: decision.appId, branch: decision.branch, region, environment };
 }
 
 function listJobs(appId, branch, region) {
@@ -420,12 +426,12 @@ function fail(message) {
   process.exit(1);
 }
 
-async function disableAutoBuildPhaseFor(context, label) {
-  const { sha, appId, branch, region } = context;
+async function disableAutoBuildPhaseFor(context) {
+  const { sha, appId, branch, region, environment } = context;
   for (let poll = 0; poll < MAX_POLLS; poll += 1) {
     const jobs = listJobs(appId, branch, region);
     const current = getBranch(appId, branch, region);
-    const plan = planAutoBuildChange(current, jobs, sha);
+    const plan = planAutoBuildChange(current, jobs, sha, environment);
     if (plan.action === "fail") fail(plan.reason);
     if (plan.action === "wait") {
       console.log(`Waiting for Amplify job ${plan.jobId} before disabling auto-build.`);
@@ -435,45 +441,45 @@ async function disableAutoBuildPhaseFor(context, label) {
     if (plan.action === "disable") {
       const updated = disableAutoBuild(appId, branch, region);
       if (updated.branchName !== branch || updated.enableAutoBuild !== false) {
-        fail(`Amplify did not confirm that ${label} auto-build is disabled.`);
+        fail(`Amplify did not confirm that ${branch} auto-build is disabled.`);
       }
     }
     const fresh = getBranch(appId, branch, region);
-    const verified = verifyAutoBuildDisabled(fresh);
+    const verified = verifyAutoBuildDisabled(fresh, environment);
     if (!verified.ok) fail(verified.reason);
-    const after = planAutoBuildChange(fresh, listJobs(appId, branch, region), sha);
+    const after = planAutoBuildChange(fresh, listJobs(appId, branch, region), sha, environment);
     if (after.action === "wait") {
       fail(
-        `An older Amplify build is still running. ${label} auto-build is disabled and no release was started.`,
+        `An older Amplify build is still running. ${branch} auto-build is disabled and no release was started.`,
       );
     }
     if (after.action !== "already-disabled") {
       fail(after.reason || "Amplify auto-build did not stay disabled.");
     }
-    console.log(`Amplify auto-build is disabled on the ${label} branch.`);
+    console.log(`Amplify auto-build is disabled on the ${branch} branch.`);
     return;
   }
-  fail(`Timed out before ${label} auto-build could be disabled. No release was started.`);
+  fail(`Timed out before ${branch} auto-build could be disabled. No release was started.`);
 }
 
 async function disableAutoBuildPhase() {
-  return disableAutoBuildPhaseFor(requireDemoContext(), "demo");
+  return disableAutoBuildPhaseFor(requireReleaseContext("demo"));
 }
 
 async function disableProductionAutoBuildPhase() {
-  return disableAutoBuildPhaseFor(requireProductionContext(), "production");
+  return disableAutoBuildPhaseFor(requireReleaseContext("production"));
 }
 
 async function releasePhaseFor(context) {
-  const { sha, appId, branch, region } = context;
-  const initial = verifyAutoBuildDisabled(getBranch(appId, branch, region));
+  const { sha, appId, branch, region, environment } = context;
+  const initial = verifyAutoBuildDisabled(getBranch(appId, branch, region), environment);
   if (!initial.ok) fail(`${initial.reason} Refusing to start a release.`);
   let trackedId = "";
   let started = false;
   let quiet = 0;
 
   for (let poll = 0; poll < MAX_POLLS; poll += 1) {
-    const verified = verifyAutoBuildDisabled(getBranch(appId, branch, region));
+    const verified = verifyAutoBuildDisabled(getBranch(appId, branch, region), environment);
     if (!verified.ok) fail(verified.reason);
     if (trackedId) {
       const tracked = getJob(appId, branch, region, trackedId);
@@ -530,11 +536,11 @@ async function releasePhaseFor(context) {
 }
 
 async function releasePhase() {
-  return releasePhaseFor(requireDemoContext());
+  return releasePhaseFor(requireReleaseContext("demo"));
 }
 
 async function releaseProductionPhase() {
-  return releasePhaseFor(requireProductionContext());
+  return releasePhaseFor(requireReleaseContext("production"));
 }
 
 const invokedDirectly = process.argv[1]?.endsWith("amplify-demo-release.mjs");
