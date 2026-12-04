@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { jsonResult, logEvent, type HttpResult } from "./http";
-import { createDynamoCredentialWriter, type CredentialWriter } from "./marketing-credential";
 import { createLambdaMailGateway, type MailGateway, type MailOutcome } from "./marketing-gateway";
 import {
   isSenderId,
@@ -9,7 +8,6 @@ import {
   readSenderInput,
   readSmtpInput,
   readTestEmailInput,
-  safeErrorName,
 } from "./marketing-input";
 import { campaignSending } from "./marketing-policy";
 import {
@@ -41,8 +39,8 @@ export class MarketingUnavailable extends Error {
 
 export type MarketingDeps = {
   store: MarketingStore;
-  credentials: CredentialWriter;
   mail: MailGateway;
+  smtpConfigured: boolean;
   now?: () => Date;
   newId?: () => string;
 };
@@ -75,13 +73,13 @@ export function matchMarketing(key: string): MarketingAction | null {
 export function marketingDeps(given?: MarketingDeps): MarketingDeps {
   if (given) return given;
   const table = process.env.MARKETING_TABLE_NAME?.trim();
-  const credentials = process.env.MARKETING_CREDENTIAL_TABLE_NAME?.trim();
   const mailFunction = process.env.MARKETING_MAIL_FUNCTION_NAME?.trim();
-  if (!table || !credentials || !mailFunction) throw new MarketingUnavailable();
+  const smtpConfigured = process.env.MARKETING_SMTP_CONFIGURED === "true" || Boolean(process.env.SMTP_SECRET_ARN?.trim());
+  if (!table || !mailFunction || !smtpConfigured) throw new MarketingUnavailable();
   return {
     store: createDynamoMarketingStore(table),
-    credentials: createDynamoCredentialWriter(credentials),
     mail: createLambdaMailGateway(mailFunction),
+    smtpConfigured: true,
   };
 }
 
@@ -188,29 +186,14 @@ export async function marketingApi(
   if (action === "settings-post") {
     const input = readSmtpInput(body);
     if (!input) return jsonResult(400, { ok: false, error: "invalid_settings", requestId });
-    const current = await deps.store.getSettings();
-    if (!input.password && !current?.passwordSet) {
-      return jsonResult(400, { ok: false, error: "invalid_settings", requestId });
-    }
     if (input.password) {
-      try {
-        await deps.credentials.putPassword(input.password, stamp, who);
-      } catch (error) {
-        logEvent({
-          requestId,
-          route: key,
-          status: 503,
-          error: "credential_write_failed",
-          errorName: safeErrorName(error),
-        });
-        return jsonResult(503, { ok: false, error: "unavailable", requestId });
-      }
+      return jsonResult(400, { ok: false, error: "invalid_settings", requestId });
     }
     const saved: StoredSettings = {
       host: input.host,
       port: input.port,
       username: input.username,
-      passwordSet: true,
+      passwordSet: deps.smtpConfigured,
       updatedAt: stamp,
       updatedBy: who,
     };
@@ -220,23 +203,24 @@ export async function marketingApi(
       action: "settings_saved",
       outcome: "ok",
       actorSub: who,
-      target: input.password ? "password_replaced" : "password_kept",
+      target: "shared_smtp_secret",
     });
-    return overview(deps.store, requestId, input.password ? [input.password] : []);
+    return overview(deps.store, requestId, []);
   }
 
   if (action === "connection-test") {
     const input = readSmtpInput(body);
     if (!input) return jsonResult(400, { ok: false, error: "invalid_settings", requestId });
-    const current = await deps.store.getSettings();
-    if (!input.password && !current?.passwordSet) {
+    if (input.password) {
+      return jsonResult(400, { ok: false, error: "invalid_settings", requestId });
+    }
+    if (!deps.smtpConfigured) {
       return jsonResult(400, { ok: false, error: "smtp_unconfigured", requestId });
     }
     const outcome = await deps.mail.verify({
       host: input.host,
       port: input.port,
       username: input.username,
-      ...(input.password ? { password: input.password } : {}),
     });
     const failed = mailFailure(outcome, requestId);
     await deps.store.addAudit({
@@ -246,18 +230,18 @@ export async function marketingApi(
       actorSub: who,
       target: input.host,
     });
-    if (failed) return safeResult(failed.statusCode, JSON.parse(failed.body) as Json, requestId, input.password ? [input.password] : []);
-    const view = await overview(deps.store, requestId, input.password ? [input.password] : []);
+    if (failed) return safeResult(failed.statusCode, JSON.parse(failed.body) as Json, requestId, []);
+    const view = await overview(deps.store, requestId, []);
     if (view.statusCode !== 200) return view;
     const parsed = JSON.parse(view.body) as Record<string, Json>;
-    return safeResult(200, { ...parsed, connected: true, requestId }, requestId, input.password ? [input.password] : []);
+    return safeResult(200, { ...parsed, connected: true, requestId }, requestId, []);
   }
 
   if (action === "test-email") {
     const input = readTestEmailInput(body);
     if (!input) return jsonResult(400, { ok: false, error: "invalid_recipient", requestId });
     const current = await deps.store.getSettings();
-    if (!current?.passwordSet) return jsonResult(400, { ok: false, error: "smtp_unconfigured", requestId });
+    if (!deps.smtpConfigured || !current) return jsonResult(400, { ok: false, error: "smtp_unconfigured", requestId });
     const sender = await deps.store.getSender(input.senderId);
     if (!sender) return jsonResult(404, { ok: false, error: "sender_not_found", requestId });
     const testId = newId();

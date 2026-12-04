@@ -1,0 +1,37 @@
+{
+  "Statement": [
+    {
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": ["Update:Replace", "Update:Delete"],
+      "Resource": "LogicalResourceId/AdminUserPool"
+    },
+    {
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": ["Update:Replace", "Update:Delete"],
+      "Resource": [
+        "LogicalResourceId/VisitorsTable",
+        "LogicalResourceId/PageViewsTable",
+        "LogicalResourceId/TrafficStatsTable",
+        "LogicalResourceId/MarketingSettingsTable",
+        "LogicalResourceId/MarketingCredentialTable",
+        "LogicalResourceId/MarketingRateLimitTable",
+        "LogicalResourceId/MarketingDirectoryTable",
+        "LogicalResourceId/MarketingCampaignTable"
+      ]
+    },
+    {
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": ["Update:Replace", "Update:Delete"],
+      "Resource": ["LogicalResourceId/ChatEmailQueue", "LogicalResourceId/ChatEmailDLQ"]
+    },
+    {
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": "Update:*",
+      "Resource": "*"
+    }
+  ]
+}

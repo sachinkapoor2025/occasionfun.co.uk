@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { credentialWriter } from "../src/marketing-credential";
 import { mailGateway, mailOutcomeFromPayload } from "../src/marketing-gateway";
 import { readAllowlistInput, readSenderInput, readSmtpInput, readTestEmailInput } from "../src/marketing-input";
 import { campaignRecipientAllowed, campaignSending } from "../src/marketing-policy";
-import type { CredentialWriter } from "../src/marketing-credential";
 import type { MailGateway } from "../src/marketing-gateway";
 import type { MarketingDeps } from "../src/marketing-routes";
 import {
@@ -19,7 +17,6 @@ import {
 import { handleAdminApi as api } from "../src/routes";
 
 const SECRET = "mailbox-secret-value";
-const REPLACEMENT = "replacement-secret-value";
 const SENDER = "11111111-1111-4111-8111-111111111111";
 
 const MARKETING_ROUTES = [
@@ -56,7 +53,7 @@ function event(routeKey: string, extra: Record<string, unknown> = {}, access: "t
 
 function memory() {
   let settings: StoredSettings | null = null;
-  let secret: string | null = null;
+  const secret: string | null = null;
   const senders = new Map<string, Sender>();
   let emails: string[] = [];
   const audit: AuditEntry[] = [];
@@ -84,14 +81,8 @@ function memory() {
       tests.push(entry);
     },
   };
-  const credentials: CredentialWriter = {
-    putPassword: async (password) => {
-      secret = password;
-    },
-  };
   return {
     store,
-    credentials,
     audit,
     tests,
     read: () => settings,
@@ -106,8 +97,8 @@ function deps(
 ): MarketingDeps {
   return {
     store: saved.store,
-    credentials: saved.credentials,
     mail,
+    smtpConfigured: true,
     now: () => new Date("2026-11-28T12:00:00.000Z"),
     newId: () => SENDER,
   };
@@ -162,45 +153,44 @@ describe("marketing input", () => {
 });
 
 describe("marketing settings routes", () => {
-  it("stores a replacement password outside the settings record and leaves it out of the response", async () => {
+  it("saves the mailbox record without storing a password", async () => {
     configured();
     const saved = memory();
     const kit = deps(saved);
     const first = await api(
       event("POST /marketing/settings", {
-        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing", password: SECRET }),
+        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing" }),
       }),
       undefined,
       kit,
     );
     expect(first.statusCode).toBe(200);
     expect(first.body).not.toContain(SECRET);
-    expect(saved.secret()).toBe(SECRET);
+    expect(saved.secret()).toBeNull();
     expect(saved.read()).not.toHaveProperty("password");
     expect(saved.read()?.passwordSet).toBe(true);
     expect(JSON.stringify(publicSettings(saved.read()))).not.toContain(SECRET);
+    expect(saved.audit[0]?.target).toBe("shared_smtp_secret");
 
-    const second = await api(
+    const rejected = await api(
       event("POST /marketing/settings", {
-        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing", password: REPLACEMENT }),
+        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing", password: SECRET }),
       }),
       undefined,
       kit,
     );
-    expect(second.statusCode).toBe(200);
-    expect(second.body).not.toContain(SECRET);
-    expect(second.body).not.toContain(REPLACEMENT);
-    expect(saved.secret()).toBe(REPLACEMENT);
-    expect(JSON.parse(second.body).settings.passwordSet).toBe(true);
+    expect(rejected.statusCode).toBe(400);
+    expect(saved.secret()).toBeNull();
+    expect(rejected.body).not.toContain(SECRET);
   });
 
-  it("keeps the saved password when a later update omits it", async () => {
+  it("keeps delivery on the shared secret when the mailbox record changes", async () => {
     configured();
     const saved = memory();
     const kit = deps(saved);
     await api(
       event("POST /marketing/settings", {
-        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing", password: SECRET }),
+        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing" }),
       }),
       undefined,
       kit,
@@ -215,8 +205,8 @@ describe("marketing settings routes", () => {
     expect(result.statusCode).toBe(200);
     expect(JSON.parse(result.body).settings).toMatchObject({ host: "smtp.example.com", passwordSet: true });
     expect(result.body).not.toContain(SECRET);
-    expect(saved.secret()).toBe(SECRET);
-    expect(saved.audit[0]?.target).toBe("password_kept");
+    expect(saved.secret()).toBeNull();
+    expect(saved.audit[0]?.target).toBe("shared_smtp_secret");
   });
 
   it("verifies a saved mailbox without the admin handler reading the password", async () => {
@@ -232,7 +222,7 @@ describe("marketing settings routes", () => {
     });
     await api(
       event("POST /marketing/settings", {
-        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing", password: SECRET }),
+        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing" }),
       }),
       undefined,
       kit,
@@ -250,7 +240,7 @@ describe("marketing settings routes", () => {
     expect(result.body).not.toContain(SECRET);
   });
 
-  it("refuses the first save when the password is missing", async () => {
+  it("accepts the first save without a password and stores none", async () => {
     configured();
     const saved = memory();
     const result = await api(
@@ -260,9 +250,10 @@ describe("marketing settings routes", () => {
       undefined,
       deps(saved),
     );
-    expect(result.statusCode).toBe(400);
+    expect(result.statusCode).toBe(200);
     expect(saved.secret()).toBeNull();
-    expect(saved.read()).toBeNull();
+    expect(saved.read()?.passwordSet).toBe(true);
+    expect(saved.read()).not.toHaveProperty("password");
   });
 
   it("sends a test to an address outside the allowlist and records smtp-accepted", async () => {
@@ -279,7 +270,7 @@ describe("marketing settings routes", () => {
     const kit = deps(saved, mail);
     await api(
       event("POST /marketing/settings", {
-        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing", password: SECRET }),
+        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing" }),
       }),
       undefined,
       kit,
@@ -318,7 +309,7 @@ describe("marketing settings routes", () => {
     const kit = deps(saved);
     await api(
       event("POST /marketing/settings", {
-        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing", password: SECRET }),
+        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing" }),
       }),
       undefined,
       kit,
@@ -380,7 +371,7 @@ describe("marketing settings routes", () => {
     const kit = deps(saved, mail);
     await api(
       event("POST /marketing/settings", {
-        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing", password: SECRET }),
+        body: JSON.stringify({ host: "mail.example.com", port: 465, username: "marketing" }),
       }),
       undefined,
       kit,
@@ -512,27 +503,6 @@ describe("marketing settings table", () => {
     const sender = await store.getSender("legacy");
     expect(sender?.smtpTestStatus).toBe("smtp-accepted");
     expect(sender?.smtpAcceptedAt).toBe("2026-11-01T00:00:00.000Z");
-  });
-});
-
-describe("credential writer", () => {
-  it("uses PutItem only and hides a provider error that contains the password", async () => {
-    const calls: string[] = [];
-    const writer = credentialWriter("credentials", async (input) => {
-      calls.push(Object.keys(input).sort().join(","));
-      const error = new Error(`Conditional check failed for ${SECRET}`);
-      error.name = "ValidationException";
-      throw error;
-    });
-    await expect(writer.putPassword(SECRET, "2026-11-28T12:00:00.000Z", "admin-sub")).rejects.toThrow(
-      "credential_write_failed",
-    );
-    await expect(writer.putPassword(SECRET, "2026-11-28T12:00:00.000Z", "admin-sub")).rejects.toMatchObject({
-      message: "credential_write_failed",
-      name: "ValidationException",
-    });
-    expect(calls).toEqual(["Item,TableName", "Item,TableName"]);
-    expect(JSON.stringify(calls)).not.toContain("Get");
   });
 });
 

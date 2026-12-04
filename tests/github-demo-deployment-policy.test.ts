@@ -74,7 +74,6 @@ const ORIGINAL_SIDS = [
   "DenyProductionStackExceptDeploymentActions",
   "DenyProductionDataAndWebsiteBuckets",
   "DenyDirectInfrastructureAndSecrets",
-  "DenyAmplifyOutsideDemoBranch",
 ];
 
 function values(entry?: string | string[]) {
@@ -95,9 +94,13 @@ function matchesAny(patterns: string[], value: string, ignoreCase: boolean) {
   return patterns.some((pattern) => matches(pattern, value, ignoreCase));
 }
 
-function effect(action: string, resource: string) {
+const branchPolicy = JSON.parse(
+  readFileSync(path.join(root, "infra/iam/occasionfun-github-amplify-branch-policy.json"), "utf8"),
+) as { Statement: Statement[] };
+
+function effectFrom(statements: Statement[], action: string, resource: string) {
   let allowed = false;
-  for (const statement of policy.Statement) {
+  for (const statement of statements) {
     const actions = values(statement.Action);
     const notActions = values(statement.NotAction);
     const actionMatches = actions.length > 0 ? matchesAny(actions, action, true) : notActions.length > 0 && !matchesAny(notActions, action, true);
@@ -111,21 +114,29 @@ function effect(action: string, resource: string) {
   return allowed ? "allow" : "implicit-deny";
 }
 
+function effect(action: string, resource: string) {
+  return effectFrom(policy.Statement, action, resource);
+}
+
+function combinedEffect(action: string, resource: string) {
+  return effectFrom([...policy.Statement, ...branchPolicy.Statement], action, resource);
+}
+
 describe("OccasionFunGitHubDemoDeploymentPolicy", () => {
   it("is valid managed-policy JSON within the non-whitespace size limit", () => {
     expect(policy.Version).toBe("2012-10-17");
-    expect(policy.Statement).toHaveLength(21);
-    expect(iamCharacters(policy)).toBe(6080);
+    expect(policy.Statement).toHaveLength(20);
+    expect(iamCharacters(policy)).toBe(5718);
     expect(iamCharacters(policy)).toBeLessThanOrEqual(6144);
     expect(policy.Statement.every((statement) => statement.Effect === "Allow" || statement.Effect === "Deny")).toBe(true);
   });
 
   it("preserves the original statements except the removed Lambda and EventBridge wildcards", () => {
-    expect(policy.Statement.slice(0, 15).map((statement) => statement.Sid)).toEqual(ORIGINAL_SIDS);
-    expect(policy.Statement.slice(15).every((statement) => statement.Sid === undefined)).toBe(true);
-    const preserved = policy.Statement.filter((_, index) => index < 15 && index !== 13);
+    expect(policy.Statement.slice(0, 14).map((statement) => statement.Sid)).toEqual(ORIGINAL_SIDS);
+    expect(policy.Statement.slice(14).every((statement) => statement.Sid === undefined)).toBe(true);
+    const preserved = policy.Statement.filter((_, index) => index < 14 && index !== 13);
     expect(createHash("sha256").update(JSON.stringify(preserved)).digest("hex")).toBe(
-      "003443cf1b942a4fa570cd24f94987228e3591bbaf4cde7777f1c23f597ed67e",
+      "3c2298995867cb5f48ee9468f95b774c1130c82fa53549a0c18c626bd59fbcbf",
     );
     expect(policy.Statement[13]).toEqual({
       Sid: "DenyDirectInfrastructureAndSecrets",
@@ -251,10 +262,25 @@ describe("OccasionFunGitHubDemoDeploymentPolicy", () => {
     ]);
     const mainBranch = "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/main";
     const demoBranch = "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/demo";
-    expect(effect("amplify:UpdateBranch", mainBranch)).toBe("explicit-deny");
-    expect(effect("amplify:DeleteApp", "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su")).toBe("explicit-deny");
+    expect(policy.Statement.some((statement) => statement.Sid === "DenyAmplifyOutsideDemoBranch")).toBe(false);
     expect(effect("amplify:UpdateBranch", demoBranch)).toBe("allow");
     expect(effect("amplify:StartJob", `${demoBranch}/jobs/1`)).toBe("allow");
+    expect(effect("amplify:UpdateBranch", mainBranch)).toBe("implicit-deny");
+    expect(combinedEffect("amplify:GetBranch", mainBranch)).toBe("allow");
+    expect(combinedEffect("amplify:UpdateBranch", mainBranch)).toBe("allow");
+    expect(combinedEffect("amplify:ListJobs", mainBranch)).toBe("allow");
+    expect(combinedEffect("amplify:GetJob", `${mainBranch}/jobs/1`)).toBe("allow");
+    expect(combinedEffect("amplify:StartJob", `${mainBranch}/jobs/1`)).toBe("allow");
+    expect(combinedEffect("amplify:DeleteBranch", mainBranch)).toBe("explicit-deny");
+    expect(combinedEffect("amplify:CreateBranch", mainBranch)).toBe("explicit-deny");
+    expect(combinedEffect("amplify:UpdateBranch", `${mainBranch}-test`)).toBe("explicit-deny");
+    expect(combinedEffect("amplify:UpdateBranch", `${demoBranch}-test`)).toBe("explicit-deny");
+    expect(combinedEffect("amplify:StartJob", `${demoBranch}-test/jobs/1`)).toBe("explicit-deny");
+    expect(combinedEffect("amplify:UpdateBranch", "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/feature")).toBe("explicit-deny");
+    expect(combinedEffect("amplify:DeleteApp", "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su")).toBe("explicit-deny");
+    expect(combinedEffect("amplify:UpdateBranch", demoBranch)).toBe("allow");
+    expect(combinedEffect("secretsmanager:GetSecretValue", "arn:aws:secretsmanager:eu-west-2:796174527529:secret:occasionfun-smtp")).toBe("explicit-deny");
+    expect(combinedEffect("dynamodb:GetItem", "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-leads")).toBe("explicit-deny");
     expect(effect("s3:DeleteObject", "arn:aws:s3:::occasionfun.co.uk/index.html")).toBe("explicit-deny");
     expect(effect("s3:PutObject", "arn:aws:s3:::www.occasionfun.co.uk/index.html")).toBe("explicit-deny");
   });
@@ -274,5 +300,91 @@ describe("OccasionFunGitHubDemoDeploymentPolicy", () => {
     expect(safety).toContain("CHAT_SCHEDULE_PERMISSIONS");
     expect(safety).toContain("occasionfun-co-uk-chat-idle");
     expect(safety).toContain("occasionfun-co-uk-chat-dispatch");
+  });
+});
+
+describe("production platform GitHub policy", () => {
+  const platform = JSON.parse(
+    readFileSync(path.join(root, "infra/iam/occasionfun-github-production-platform-policy.json"), "utf8"),
+  ) as { Statement: Statement[] };
+  const execution = JSON.parse(
+    readFileSync(path.join(root, "infra/iam/occasionfun-production-platform-execution-policy.json"), "utf8"),
+  ) as { Statement: Statement[] };
+  const data = JSON.parse(
+    readFileSync(path.join(root, "infra/iam/occasionfun-production-platform-data-policy.json"), "utf8"),
+  ) as { Statement: Statement[] };
+  const serialized = JSON.stringify(platform);
+  const executionText = JSON.stringify(execution) + JSON.stringify(data);
+
+  it("stays under the managed-policy size and does not grant blanket service access", () => {
+    expect(JSON.stringify(platform).replace(/\s/g, "").length).toBeLessThanOrEqual(6144);
+    expect(JSON.stringify(execution).replace(/\s/g, "").length).toBeLessThanOrEqual(6144);
+    expect(JSON.stringify(data).replace(/\s/g, "").length).toBeLessThanOrEqual(6144);
+    for (const token of ["dynamodb:*", "lambda:*", "apigateway:*", "cognito-idp:*", "secretsmanager:"]) {
+      expect(serialized).not.toContain(token);
+    }
+    expect(serialized).not.toContain("occasionfun-co-uk-prod-leads");
+    expect(executionText).not.toContain("table/occasionfun-co-uk-prod-leads");
+    expect(executionText).not.toContain("secretsmanager:");
+  });
+
+  it("allows only the platform change set and keeps Amplify on a separate policy", () => {
+    expect(platform.Statement.some((statement) => JSON.stringify(statement).includes("amplify:"))).toBe(false);
+    const amplify = JSON.parse(
+      readFileSync(path.join(root, "infra/iam/occasionfun-github-production-amplify-policy.json"), "utf8"),
+    ) as { Statement: Statement[] };
+    expect(JSON.stringify(amplify).replace(/\s/g, "").length).toBeLessThanOrEqual(6144);
+    const publish = amplify.Statement.find((statement) => statement.Sid === "PublishProductionAmplifyBranch");
+    expect(publish?.Action).toEqual([
+      "amplify:GetBranch",
+      "amplify:UpdateBranch",
+      "amplify:ListJobs",
+      "amplify:GetJob",
+      "amplify:StartJob",
+    ]);
+    expect(publish?.Resource).toEqual([
+      "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/main",
+      "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/main/jobs/*",
+    ]);
+    const mainBranch = "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/main";
+    const demoBranch = "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/demo";
+    function published(action: string, resource: string) {
+      const statement = publish;
+      if (!statement) return "implicit-deny";
+      const actions = values(statement.Action);
+      const resources = values(statement.Resource);
+      const actionMatches = actions.some((pattern) => matches(pattern, action, true));
+      const resourceMatches = resources.some((pattern) => matches(pattern, resource, false));
+      return actionMatches && resourceMatches ? "allow" : "implicit-deny";
+    }
+    expect(published("amplify:StartJob", `${mainBranch}/jobs/1`)).toBe("allow");
+    expect(published("amplify:UpdateBranch", mainBranch)).toBe("allow");
+    expect(published("amplify:UpdateBranch", `${mainBranch}-test`)).toBe("implicit-deny");
+    expect(published("amplify:StartJob", `${demoBranch}/jobs/1`)).toBe("implicit-deny");
+    expect(published("amplify:DeleteBranch", mainBranch)).toBe("implicit-deny");
+    expect(combinedEffect("amplify:UpdateBranch", mainBranch)).toBe("allow");
+    expect(combinedEffect("amplify:DeleteBranch", mainBranch)).toBe("explicit-deny");
+    expect(iamCharacters(branchPolicy)).toBe(1149);
+    const create = platform.Statement.find((statement) => statement.Sid === "CreatePlatformChangeSetWithExecutionRole");
+    expect(create?.Resource).toBe(
+      "arn:aws:cloudformation:eu-west-2:796174527529:stack/occasionfun-co-uk-prod-platform/*",
+    );
+    expect(create?.Condition).toEqual({
+      StringEquals: {
+        "cloudformation:RoleArn": "arn:aws:iam::796174527529:role/occasionfun-cloudformation-production-platform",
+      },
+    });
+    const stackPolicy = platform.Statement.find((statement) => statement.Sid === "SetPlatformStackPolicy");
+    expect(stackPolicy?.Action).toBe("cloudformation:SetStackPolicy");
+    expect(stackPolicy?.Resource).toBe(
+      "arn:aws:cloudformation:eu-west-2:796174527529:stack/occasionfun-co-uk-prod-platform/*",
+    );
+    const deny = platform.Statement.find((statement) => statement.Sid === "DenyPlatformStackExceptDeploymentActions");
+    expect(values(deny?.NotAction)).toContain("cloudformation:SetStackPolicy");
+    expect(values(deny?.NotAction)).not.toContain("cloudformation:DeleteStack");
+    expect(executionText).toContain("function:occasionfun-co-uk-prod-chat-*");
+    expect(executionText).toContain("function:occasionfun-co-uk-prod-admin-*");
+    expect(executionText).toContain("function:occasionfun-co-uk-prod-analytics-*");
+    expect(executionText).toContain("function:occasionfun-co-uk-prod-marketing-*");
   });
 });

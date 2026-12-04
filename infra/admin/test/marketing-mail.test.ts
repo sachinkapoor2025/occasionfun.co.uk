@@ -11,15 +11,23 @@ function mailer(sent: string[] = []): Mailer & { sent: string[] } {
   return {
     sent,
     verify: async () => undefined,
-    send: async (_settings, message) => {
+    send: async (settings, message) => {
+      expect(settings.host).toBe("secret.example.com");
       sent.push(message.to);
     },
   };
 }
 
+const SHARED = {
+  host: "secret.example.com",
+  port: 465 as const,
+  username: "shared-mailbox",
+  password: SECRET,
+};
+
 function deps(password: string | null, rates = createMemoryRateStore(), mail = mailer()) {
   return {
-    readPassword: async () => password,
+    readTransport: async () => (password ? { ...SHARED, password } : null),
     rates,
     mail,
     now: () => NOW,
@@ -113,8 +121,8 @@ describe("marketing mail handler", () => {
       throw failure;
     };
     const result = await handleMarketingMail(
-      { action: "verify", host: "mail.example.com", port: 465, username: "marketing", password: SECRET },
-      deps(null, rates, mail),
+      { action: "verify", host: "mail.example.com", port: 465, username: "marketing" },
+      deps(SECRET, rates, mail),
     );
     expect(result).toEqual({ ok: false, error: "rejected" });
     expect(JSON.stringify(result)).not.toContain(SECRET);
@@ -220,7 +228,7 @@ describe("marketing mail handler", () => {
       text: "Hello Ada",
     };
     const kit = {
-      readPassword: async () => SECRET,
+      readTransport: async () => SHARED,
       rates: createMemoryRateStore(),
       mail,
       now: () => NOW,

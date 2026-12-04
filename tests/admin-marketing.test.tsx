@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("marketing settings board", () => {
-  it("shows a blank password field and a blocked allowlist", async () => {
+  it("shows the shared SMTP secret and a blocked allowlist", async () => {
     fetchMarketingSettings.mockResolvedValue({
       status: "ok",
       settings: {
@@ -44,9 +44,9 @@ describe("marketing settings board", () => {
       audit: [],
     });
     render(<MarketingBoard onUnauthorised={vi.fn()} />);
-    expect(await screen.findByText("A password is saved for this mailbox.")).toBeVisible();
-    expect(screen.getByLabelText("Password")).toHaveValue("");
-    expect(screen.getByPlaceholderText("Saved password stays unless you replace it")).toBeVisible();
+    expect(await screen.findByText("The shared SMTP secret is configured. No marketing password is stored.")).toBeVisible();
+    expect(screen.queryByPlaceholderText("Saved password stays unless you replace it")).toBeNull();
+    expect(screen.queryByLabelText("Password")).toBeNull();
     expect(screen.getByText(/This saved list is not marketing consent/)).toBeVisible();
     expect(screen.getByText(/It does not prove ownership/)).toBeVisible();
     expect(screen.queryByDisplayValue("mailbox-secret-value")).toBeNull();

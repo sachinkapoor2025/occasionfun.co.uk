@@ -1,7 +1,6 @@
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
-import { readObject, safeErrorName, type SmtpPort } from "./marketing-input";
+import { readObject, safeErrorName } from "./marketing-input";
 import { createSmtpMailer, type Mailer, type SmtpSettings } from "./marketing-mail";
+import { readSharedSmtpSettings } from "./smtp-secret";
 import { sanitizeHtml } from "./marketing-domain";
 import { isEmailAddress, normaliseEmail } from "./marketing-policy";
 import { reserveTestSend, TEST_SEND_LIMITS, type RateStore, type TestSendLimits } from "./marketing-rate";
@@ -10,11 +9,8 @@ import { createDynamoRateStore } from "./marketing-rate-store";
 export type MailHandlerResult = { ok: true } | { ok: false; error: "not_configured" | "rate_limited" | "rejected" };
 
 const SUBJECT = /^[A-Za-z0-9_-]{1,128}$/;
-const HOST =
-  /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
-
 export type MailHandlerDeps = {
-  readPassword: () => Promise<string | null>;
+  readTransport: () => Promise<SmtpSettings | null>;
   rates: RateStore;
   mail: Mailer;
   now?: () => number;
@@ -29,25 +25,13 @@ function logResult(error: unknown): void {
   console.info(JSON.stringify({ component: "marketing-mail", error: safeErrorName(error) }));
 }
 
-function portOf(value: unknown): SmtpPort | null {
-  return value === 465 || value === 587 ? value : null;
-}
-
-async function passwordFor(record: Record<string, unknown>, deps: MailHandlerDeps): Promise<string | null | "rejected"> {
-  if (!("password" in record)) return deps.readPassword();
-  if (typeof record.password !== "string" || record.password.length < 8 || record.password !== record.password.trim()) {
+async function transportFor(deps: MailHandlerDeps): Promise<SmtpSettings | null | "rejected"> {
+  try {
+    return await deps.readTransport();
+  } catch (error) {
+    logResult(error);
     return "rejected";
   }
-  return record.password;
-}
-
-function settingsFrom(record: Record<string, unknown>, password: string): SmtpSettings | null {
-  const port = portOf(record.port);
-  if (typeof record.host !== "string" || typeof record.username !== "string" || !port) return null;
-  const host = record.host.trim().toLowerCase();
-  const username = record.username.trim();
-  if (!HOST.test(host) || username.length < 1 || username.length > 200 || /[\s\r\n]/.test(username)) return null;
-  return { host, port, username, password };
 }
 
 export async function handleMarketingMail(event: unknown, deps: MailHandlerDeps): Promise<MailHandlerResult> {
@@ -55,21 +39,19 @@ export async function handleMarketingMail(event: unknown, deps: MailHandlerDeps)
     const record = readObject(event);
     if (!record) return rejected();
     const action = record.action;
+    if ("password" in record) return rejected();
     if (action === "verify") {
-      const allowed = ["action", "host", "port", "username", "password"];
+      const allowed = ["action", "host", "port", "username"];
       if (!Object.keys(record).every((key) => allowed.includes(key))) return rejected();
-      const password = await passwordFor(record, deps);
-      if (password === "rejected") return rejected();
-      if (!password) return { ok: false, error: "not_configured" };
-      const settings = settingsFrom(record, password);
-      if (!settings) return rejected();
+      const settings = await transportFor(deps);
+      if (settings === "rejected") return rejected();
+      if (!settings) return { ok: false, error: "not_configured" };
       await deps.mail.verify(settings);
       return { ok: true };
     }
     if (action === "send-test") {
       const allowed = ["action", "host", "port", "username", "fromName", "fromEmail", "to", "actorSub"];
       if (!Object.keys(record).every((key) => allowed.includes(key))) return rejected();
-      if ("password" in record) return rejected();
       if (typeof record.fromName !== "string" || typeof record.fromEmail !== "string") return rejected();
       if (typeof record.to !== "string" || typeof record.actorSub !== "string") return rejected();
       const fromName = record.fromName.trim();
@@ -77,10 +59,9 @@ export async function handleMarketingMail(event: unknown, deps: MailHandlerDeps)
       const to = normaliseEmail(record.to);
       if (fromName.length < 1 || fromName.length > 80 || /[\r\n"<>]/.test(fromName)) return rejected();
       if (!isEmailAddress(fromEmail) || !isEmailAddress(to) || !SUBJECT.test(record.actorSub)) return rejected();
-      const password = await deps.readPassword();
-      if (!password) return { ok: false, error: "not_configured" };
-      const settings = settingsFrom(record, password);
-      if (!settings) return rejected();
+      const settings = await transportFor(deps);
+      if (settings === "rejected") return rejected();
+      if (!settings) return { ok: false, error: "not_configured" };
       const decision = await reserveTestSend(
         deps.rates,
         { actor: record.actorSub, recipient: to, nowMs: (deps.now ?? Date.now)() },
@@ -98,7 +79,6 @@ export async function handleMarketingMail(event: unknown, deps: MailHandlerDeps)
     if (action === "send-campaign-test") {
       const allowed = ["action", "host", "port", "username", "fromName", "fromEmail", "to", "actorSub", "subject", "html", "text"];
       if (!Object.keys(record).every((key) => allowed.includes(key))) return rejected();
-      if ("password" in record) return rejected();
       if (typeof record.fromName !== "string" || typeof record.fromEmail !== "string" || typeof record.to !== "string") return rejected();
       if (typeof record.actorSub !== "string" || typeof record.subject !== "string") return rejected();
       if (typeof record.html !== "string" || typeof record.text !== "string") return rejected();
@@ -110,10 +90,9 @@ export async function handleMarketingMail(event: unknown, deps: MailHandlerDeps)
       if (!isEmailAddress(fromEmail) || !isEmailAddress(to) || !SUBJECT.test(record.actorSub)) return rejected();
       if (subject.length < 1 || subject.length > 200 || /[\r\n]/.test(subject)) return rejected();
       if (record.html.length > 100_000 || record.text.length > 20_000) return rejected();
-      const password = await deps.readPassword();
-      if (!password) return { ok: false, error: "not_configured" };
-      const settings = settingsFrom(record, password);
-      if (!settings) return rejected();
+      const settings = await transportFor(deps);
+      if (settings === "rejected") return rejected();
+      if (!settings) return { ok: false, error: "not_configured" };
       const decision = await reserveTestSend(
         deps.rates,
         { actor: record.actorSub, recipient: to, nowMs: (deps.now ?? Date.now)() },
@@ -142,26 +121,11 @@ export async function handleMarketingMail(event: unknown, deps: MailHandlerDeps)
   }
 }
 
-export async function readCredentialPassword(tableName: string): Promise<string | null> {
-  const dynamo = DynamoDBDocumentClient.from(new DynamoDBClient({}));
-  try {
-    const result = await dynamo.send(
-      new GetCommand({ TableName: tableName, Key: { pk: "CREDENTIAL", sk: "CURRENT" } }),
-    );
-    const password = result.Item?.password;
-    return typeof password === "string" && password.length >= 8 ? password : null;
-  } catch (error) {
-    logResult(error);
-    return null;
-  }
-}
-
 export function productionMailDeps(): MailHandlerDeps | null {
-  const credentials = process.env.MARKETING_CREDENTIAL_TABLE_NAME?.trim();
   const rates = process.env.MARKETING_RATE_TABLE_NAME?.trim();
-  if (!credentials || !rates) return null;
+  if (!process.env.SMTP_SECRET_ARN?.trim() || !rates) return null;
   return {
-    readPassword: () => readCredentialPassword(credentials),
+    readTransport: () => readSharedSmtpSettings(),
     rates: createDynamoRateStore(rates),
     mail: createSmtpMailer(),
   };

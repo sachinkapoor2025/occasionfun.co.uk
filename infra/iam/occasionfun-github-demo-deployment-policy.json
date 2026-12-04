@@ -173,22 +173,6 @@
       "Resource": "*"
     },
     {
-      "Sid": "DenyAmplifyOutsideDemoBranch",
-      "Effect": "Deny",
-      "Action": [
-        "amplify:UpdateBranch",
-        "amplify:StartJob",
-        "amplify:CreateBranch",
-        "amplify:DeleteBranch",
-        "amplify:CreateApp",
-        "amplify:DeleteApp"
-      ],
-      "NotResource": [
-        "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/demo",
-        "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/demo/*"
-      ]
-    },
-    {
       "Effect": "Deny",
       "Action": "lambda:*",
       "NotResource": [

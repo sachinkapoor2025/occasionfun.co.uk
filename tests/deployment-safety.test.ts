@@ -9,6 +9,7 @@ import {
   MARKETING_UPDATE_ADDITIONS,
   ANALYTICS_UPDATE_ADDITIONS,
   CHAT_UPDATE_ADDITIONS,
+  PRODUCTION_CHAT_ROUTE_ADDITIONS,
   findUnsafeChanges,
   inspectChangeSet,
   inspectChangeSetFile,
@@ -47,6 +48,20 @@ import {
   assertWebsite,
   secretFindings,
 } from "../scripts/smoke-demo.mjs";
+import {
+  UNUSED_UNSUBSCRIBE_TOKEN,
+  assertChatEnquiryRefused,
+  assertChatStartRejected,
+  assertCollectRejected,
+  assertContactRejected,
+  assertMarketingRejected,
+  assertMeasurementDisabled,
+  assertNonAdminForbidden,
+  assertUnauthenticated,
+  assertUnsubscribeRejected,
+  assertWebsite as assertProductionWebsite,
+  runProductionSmoke,
+} from "../scripts/smoke-production.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -67,8 +82,8 @@ function baseInput(environment: "demo" | "prod") {
     expectedRetryFunction: target.retryFunction,
     expectedContactLogGroup: target.contactLogGroup,
     expectedRetryLogGroup: target.retryLogGroup,
-    expectedApiId: environment === "demo" ? DEMO.apiId : "",
-    expectedEndpoint: environment === "demo" ? DEMO.endpoint : "",
+    expectedApiId: target.apiId,
+    expectedEndpoint: target.endpoint,
     parameters: {
       Environment: target.environment,
       SmtpSecretArn: SMTP_SECRET_ARN,
@@ -95,7 +110,16 @@ describe("deployment configuration", () => {
   it("requires the exact demo API id and DynamoDB table name", () => {
     expect(DEMO.apiId).toBe("0e6zpkvbkj");
     expect(DEMO.table).toBe("occasionfun-co-uk-leads");
+    expect(PRODUCTION.allowCreate).toBe(false);
+    expect(PRODUCTION.apiId).toBe("k20xd6a2pd");
+    expect(PRODUCTION.endpoint).toBe("https://k20xd6a2pd.execute-api.eu-west-2.amazonaws.com/contact");
     expect(PRODUCTION.table).toBe("occasionfun-co-uk-prod-leads");
+    const productionApi = baseInput("prod");
+    productionApi.expectedApiId = "not-the-production-api";
+    expect(assertDeployConfig(productionApi).join(" ")).toMatch(/k20xd6a2pd/);
+    const productionEndpoint = baseInput("prod");
+    productionEndpoint.expectedEndpoint = "https://other.execute-api.eu-west-2.amazonaws.com/contact";
+    expect(assertDeployConfig(productionEndpoint).join(" ")).toMatch(/existing production endpoint/);
     const api = baseInput("demo");
     api.expectedApiId = "not-the-demo-api";
     expect(assertDeployConfig(api).join(" ")).toMatch(/0e6zpkvbkj/);
@@ -983,8 +1007,8 @@ describe("change set safety", () => {
       },
     }));
     expect(findUnsafeChanges(additions, { mode: "update", environment: "demo" })).toEqual([]);
-    expect(findUnsafeChanges(additions, { mode: "update", environment: "prod" })).toHaveLength(
-      CHAT_UPDATE_ADDITIONS.length,
+    expect(findUnsafeChanges(additions, { mode: "update", environment: "prod" }).map((finding) => finding.logicalId).sort()).toEqual(
+      CHAT_UPDATE_ADDITIONS.filter((id) => !PRODUCTION_CHAT_ROUTE_ADDITIONS.has(id)).sort(),
     );
     expect(findUnsafeChanges(additions, { mode: "update" })).toHaveLength(CHAT_UPDATE_ADDITIONS.length);
     expect(
@@ -1133,13 +1157,116 @@ describe("demo smoke checks", () => {
   });
 });
 
+describe("production smoke checks", () => {
+  const contactRejection = JSON.stringify({
+    ok: false,
+    saved: false,
+    notification: "none",
+    message: "Please correct the highlighted fields.",
+  });
+
+  it("accepts only the safe rejection responses", () => {
+    expect(() => assertProductionWebsite(200)).not.toThrow();
+    expect(() => assertContactRejected(400, contactRejection)).not.toThrow();
+    expect(() =>
+      assertChatStartRejected(400, JSON.stringify({ ok: false, error: "invalid_visitor" })),
+    ).not.toThrow();
+    expect(() =>
+      assertChatEnquiryRefused(404, JSON.stringify({ ok: false, error: "not_found" })),
+    ).not.toThrow();
+    expect(() => assertUnauthenticated(401, "Production admin route /health")).not.toThrow();
+    expect(() => assertMarketingRejected(401)).not.toThrow();
+    expect(() => assertNonAdminForbidden(403)).not.toThrow();
+    expect(() =>
+      assertCollectRejected(400, JSON.stringify({ code: "rejected", retry: false, reason: "invalid_body" })),
+    ).not.toThrow();
+    expect(() =>
+      assertMeasurementDisabled(204, JSON.stringify({ code: "disabled", retry: false })),
+    ).not.toThrow();
+    expect(() =>
+      assertUnsubscribeRejected(404, "This unsubscribe link is not valid."),
+    ).not.toThrow();
+    expect(UNUSED_UNSUBSCRIBE_TOKEN).not.toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("rejects a saved lead, a created conversation, an open admin route, and an accepted measurement", () => {
+    expect(() => assertContactRejected(200, JSON.stringify({ ok: true, saved: true, notification: "sent" }))).toThrow(
+      /must not save/,
+    );
+    expect(() => assertChatStartRejected(201, JSON.stringify({ ok: true, token: "secret-token" }))).toThrow(
+      /created a conversation/,
+    );
+    expect(() => assertChatEnquiryRefused(200, JSON.stringify({ ok: true }))).toThrow(/must not save/);
+    expect(() => assertUnauthenticated(404, "Production admin route /health")).toThrow(/missing/);
+    expect(() => assertUnauthenticated(403, "Production admin route /health")).toThrow(/HTTP 401/);
+    expect(() => assertNonAdminForbidden(401)).toThrow(/HTTP 401/);
+    expect(() => assertCollectRejected(202, JSON.stringify({ code: "accepted" }))).toThrow(/page view/);
+    expect(() => assertMeasurementDisabled(202, JSON.stringify({ code: "accepted" }))).toThrow(/disabled/);
+    expect(() => assertUnsubscribeRejected(200, "You are unsubscribed from OccasionFun marketing email.")).toThrow(
+      /changed a subscription/,
+    );
+  });
+
+  it("calls only non-destructive routes and leaves the non-admin check manual", async () => {
+    const calls: string[] = [];
+    const responses: Record<string, { status: number; body: string }> = {
+      "GET https://occasionfun.co.uk": { status: 200, body: "OccasionFun" },
+      "POST https://k20xd6a2pd.execute-api.eu-west-2.amazonaws.com/contact": { status: 400, body: contactRejection },
+      "POST https://k20xd6a2pd.execute-api.eu-west-2.amazonaws.com/chat/start": {
+        status: 400,
+        body: JSON.stringify({ ok: false, error: "invalid_visitor" }),
+      },
+      "POST https://k20xd6a2pd.execute-api.eu-west-2.amazonaws.com/chat/complete": {
+        status: 404,
+        body: JSON.stringify({ ok: false, error: "not_found" }),
+      },
+      "GET https://prodadmin.execute-api.eu-west-2.amazonaws.com/health": { status: 401, body: "Unauthorized" },
+      "GET https://prodadmin.execute-api.eu-west-2.amazonaws.com/marketing/settings": { status: 401, body: "" },
+      "GET https://prodadmin.execute-api.eu-west-2.amazonaws.com/marketing/workspace": { status: 401, body: "" },
+      "POST https://prodanalytics.execute-api.eu-west-2.amazonaws.com/analytics/collect": {
+        status: 400,
+        body: JSON.stringify({ code: "rejected", retry: false, reason: "invalid_body" }),
+      },
+      "POST https://prodanalytics.execute-api.eu-west-2.amazonaws.com/analytics/measure": {
+        status: 204,
+        body: JSON.stringify({ code: "disabled", retry: false }),
+      },
+      [`GET https://prodpublic.execute-api.eu-west-2.amazonaws.com/u/${UNUSED_UNSUBSCRIBE_TOKEN}`]: {
+        status: 404,
+        body: "This unsubscribe link is not valid.",
+      },
+    };
+    const summary = await runProductionSmoke({
+      env: {
+        NODE_ENV: "test",
+        ADMIN_API_BASE: "https://prodadmin.execute-api.eu-west-2.amazonaws.com",
+        ANALYTICS_COLLECT_URL: "https://prodanalytics.execute-api.eu-west-2.amazonaws.com/analytics/collect",
+        MARKETING_PUBLIC_API_BASE: "https://prodpublic.execute-api.eu-west-2.amazonaws.com",
+      },
+      fetchImpl: (async (url: string | URL, init?: { method?: string }) => {
+        const method = init?.method ?? "GET";
+        const key = `${method} ${String(url)}`;
+        calls.push(key);
+        const response = responses[key];
+        if (!response) throw new Error(`Unexpected smoke request ${key}`);
+        return { status: response.status, text: async () => response.body };
+      }) as typeof fetch,
+    });
+    expect(summary.authenticatedNonAdmin).toBe("manual");
+    expect(summary.adminStatuses).toEqual([401, 401, 401]);
+    expect(calls.some((call) => call.includes("/marketing/settings/test-email"))).toBe(false);
+    expect(calls.some((call) => call.includes("/chat/start") && call.startsWith("POST"))).toBe(true);
+    expect(calls.filter((call) => call.includes(UNUSED_UNSUBSCRIBE_TOKEN))).toHaveLength(1);
+  });
+});
+
 describe("GitHub Actions workflows", () => {
   const pipeline = workflow("ci-cd.yml");
   const validate = pipeline.slice(pipeline.indexOf("  validate:"), pipeline.indexOf("  deploy-demo:"));
   const demo = pipeline.slice(pipeline.indexOf("  deploy-demo:"), pipeline.indexOf("  deploy-production:"));
   const production = pipeline.slice(
     pipeline.indexOf("  deploy-production:"),
-    pipeline.indexOf("  smoke-test:"),
+    pipeline.indexOf("  publish-production:"),
   );
   const smoke = pipeline.slice(pipeline.indexOf("  smoke-test:"));
 
@@ -1165,6 +1292,9 @@ describe("GitHub Actions workflows", () => {
     expect(validate).toContain("sam validate --lint --template template.demo.yaml");
     expect(validate).toContain("name: contact-demo-template");
     expect(validate).toContain("name: contact-production-template");
+    expect(validate).toContain("name: contact-platform-template");
+    expect(validate).toContain("sam validate --lint --template template.platform.yaml");
+    expect(validate).toContain("render-platform-template.mjs");
     expect(validate).toContain("sam validate --lint --template demo-retry-permission.yaml");
     expect(validate).toContain("sam validate --lint --template prod-retry-permission.yaml");
     expect(validate).not.toContain("change-set-type IMPORT");
@@ -1260,7 +1390,7 @@ describe("GitHub Actions workflows", () => {
 
   it("cannot deploy production without the environment gate", () => {
     expect(pipeline).toContain("branches: [demo, main, master]");
-    expect(production).toContain("needs: validate");
+    expect(production).toContain("needs: [validate, deploy-production-platform]");
     expect(production).toContain("github.event_name == 'push' && github.ref == 'refs/heads/main'");
     expect(production).toContain("environment: production");
     expect(production).toContain("vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'");
@@ -1305,12 +1435,39 @@ describe("GitHub Actions workflows", () => {
     expect(pipeline).not.toContain("import-existing-retry-permission");
     expect(pipeline).not.toContain("import-existing-prod-retry-permission");
     expect(production).toContain("--stack-name occasionfun-co-uk-prod-contact");
+    expect(production).toContain("--allow-create false");
+    expect(production).not.toContain("--allow-create true");
+    expect(production).toContain(`--expected-api-id ${PRODUCTION.apiId}`);
+    expect(production).toContain(`--expected-endpoint ${PRODUCTION.endpoint}`);
+    expect(production).toContain(PRODUCTION.contactFunction);
+    expect(production).toContain(PRODUCTION.retryFunction);
+    const platform = pipeline.slice(
+      pipeline.indexOf("  deploy-production-platform:"),
+      pipeline.indexOf("  deploy-production:"),
+    );
+    expect(platform).toContain("--allow-create true");
+    expect(platform).toContain("--stack-name occasionfun-co-uk-prod-platform");
     expect(production).toContain(PRODUCTION.table);
     expect(production).toContain(PRODUCTION.contactFunction);
     expect(production).toContain(PRODUCTION.retryFunction);
     expect(production).toContain(originsValue(PRODUCTION.origins));
-    expect(production).toContain("Production Amplify deployment is disabled.");
+    expect(production).toContain("This contact job does not publish the Amplify site.");
     expect(production).not.toContain("amplify start-job");
+    expect(production).not.toContain("production-release");
+    expect(pipeline).toContain("production-disable-auto-build");
+    expect(pipeline.indexOf("production-disable-auto-build")).toBeLessThan(
+      pipeline.indexOf("--stack-name occasionfun-co-uk-prod-platform"),
+    );
+    expect(pipeline.indexOf("--stack-name occasionfun-co-uk-prod-platform")).toBeLessThan(
+      pipeline.indexOf("--stack-name occasionfun-co-uk-prod-contact"),
+    );
+    expect(pipeline).toContain("node scripts/amplify-demo-release.mjs production-release");
+    expect(pipeline).toContain("node scripts/smoke-production.mjs");
+    expect(pipeline).toContain("MARKETING_PUBLIC_API_BASE: ${{ needs.publish-production.outputs.marketing_public_api }}");
+    expect(pipeline).not.toContain("PRODUCTION_NON_ADMIN_BEARER");
+    expect(pipeline).not.toContain("NEXT_PUBLIC_ANALYTICS_MEASURE_URL");
+    expect(pipeline).not.toContain("AGGREGATE_MEASUREMENT_ENABLED");
+    expect(pipeline).toContain("vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'");
     expect(production).not.toContain(DEMO.endpoint);
     expect(production).not.toContain(DEMO.table);
   });
@@ -1372,23 +1529,39 @@ describe("GitHub Actions workflows", () => {
       NEXT_PUBLIC_ANALYTICS_COLLECT_URL: DEMO.analyticsCollectUrl,
       ...demoAdmin,
     });
-    expect(resolvePublicEnv("main", {})).toEqual({
+    const productionPublic = {
+      NEXT_PUBLIC_ANALYTICS_COLLECT_URL:
+        "https://prodanalytics.execute-api.eu-west-2.amazonaws.com/analytics/collect",
+      NEXT_PUBLIC_COGNITO_POOL_ID: "eu-west-2_ProdPool1",
+      NEXT_PUBLIC_COGNITO_CLIENT_ID: "prodclientid000000000000",
+      NEXT_PUBLIC_ADMIN_API_BASE: "https://prodadmin.execute-api.eu-west-2.amazonaws.com",
+    };
+    expect(() => resolvePublicEnv("main", {})).toThrow(/analytics collect URL/);
+    expect(resolvePublicEnv("main", productionPublic)).toEqual({
       NEXT_PUBLIC_CONTACT_ENDPOINT: PRODUCTION.endpoint,
       NEXT_PUBLIC_SITE_URL: PRODUCTION.siteUrl,
+      NEXT_PUBLIC_COGNITO_REGION: "eu-west-2",
+      ...productionPublic,
     });
     expect(
-      resolvePublicEnv("main", { NEXT_PUBLIC_CONTACT_ENDPOINT: PRODUCTION.endpoint }),
+      resolvePublicEnv("main", {
+        NEXT_PUBLIC_CONTACT_ENDPOINT: PRODUCTION.endpoint,
+        ...productionPublic,
+      }),
     ).toEqual({
       NEXT_PUBLIC_CONTACT_ENDPOINT: PRODUCTION.endpoint,
       NEXT_PUBLIC_SITE_URL: PRODUCTION.siteUrl,
+      NEXT_PUBLIC_COGNITO_REGION: "eu-west-2",
+      ...productionPublic,
     });
     expect(new URL(PRODUCTION.endpoint).hostname).toBe(
       "k20xd6a2pd.execute-api.eu-west-2.amazonaws.com",
     );
-    expect(resolvePublicEnv("master", {}).NEXT_PUBLIC_CONTACT_ENDPOINT).toBe(
+    expect(resolvePublicEnv("master", productionPublic).NEXT_PUBLIC_CONTACT_ENDPOINT).toBe(
       PRODUCTION.endpoint,
     );
-    expect(resolvePublicEnv("master", {}).NEXT_PUBLIC_SITE_URL).toBe(PRODUCTION.siteUrl);
+    expect(resolvePublicEnv("master", productionPublic).NEXT_PUBLIC_SITE_URL).toBe(PRODUCTION.siteUrl);
+    expect(() => resolvePublicEnv("master", {})).toThrow(/analytics collect URL/);
     for (const branch of ["main", "master", "feature", "production", ""]) {
       expect(() =>
         resolvePublicEnv(branch, { NEXT_PUBLIC_CONTACT_ENDPOINT: DEMO.endpoint }),
@@ -1420,6 +1593,7 @@ describe("GitHub Actions workflows", () => {
       AWS_SECRET_ACCESS_KEY: "secret-value",
       SMTP_SECRET_ARN: "arn:aws:secretsmanager:eu-west-2:796174527529:secret:smtp",
       NEXT_PUBLIC_CONTACT_ENDPOINT: PRODUCTION.endpoint,
+      ...productionPublic,
     });
     expect(rendered).toContain(`NEXT_PUBLIC_CONTACT_ENDPOINT=${PRODUCTION.endpoint}`);
     expect(rendered).not.toContain("AWS_SECRET_ACCESS_KEY");
@@ -1427,19 +1601,18 @@ describe("GitHub Actions workflows", () => {
     expect(rendered).not.toContain("secretsmanager");
     expect(rendered).not.toContain(DEMO.apiId);
     expect(rendered).not.toContain("aemswyltyc");
-    expect(
-      renderPublicEnv("main", {
-        NEXT_PUBLIC_ANALYTICS_COLLECT_URL: DEMO.analyticsCollectUrl,
-      }),
-    ).not.toContain("aemswyltyc");
-    expect(
+    expect(() =>
       resolvePublicEnv("main", {
+        ...productionPublic,
         NEXT_PUBLIC_ANALYTICS_COLLECT_URL: DEMO.analyticsCollectUrl,
       }),
-    ).toEqual({
-      NEXT_PUBLIC_CONTACT_ENDPOINT: PRODUCTION.endpoint,
-      NEXT_PUBLIC_SITE_URL: PRODUCTION.siteUrl,
-    });
+    ).toThrow(/production analytics API/);
+    expect(() =>
+      resolvePublicEnv("main", {
+        NEXT_PUBLIC_ANALYTICS_MEASURE_URL: "https://example.test/analytics/measure",
+        ...productionPublic,
+      }),
+    ).toThrow(/MEASURE_URL must remain unset/);
   });
 });
 
@@ -1847,9 +2020,7 @@ function runConfigCheck(
     target.retryLogGroup,
     ...extraArgs,
   ];
-  if (environment === "demo") {
-    args.push("--expected-api-id", DEMO.apiId, "--expected-endpoint", DEMO.endpoint);
-  }
+  args.push("--expected-api-id", target.apiId, "--expected-endpoint", target.endpoint);
   const result = spawnSync(bash, args, {
     cwd: root,
     encoding: "utf8",
@@ -1983,7 +2154,7 @@ describe("CloudFormation execution role", () => {
     const productionJob = workflow("ci-cd.yml");
     const productionSlice = productionJob.slice(
       productionJob.indexOf("  deploy-production:"),
-      productionJob.indexOf("  smoke-test:"),
+      productionJob.indexOf("  publish-production:"),
     );
     expect(productionSlice).not.toContain("occasionfun-cloudformation-demo");
     expect(productionSlice).not.toContain("AdminDeploymentPhase");
@@ -2031,7 +2202,7 @@ describe("CloudFormation execution role", () => {
 describe("deploy script stable stack statuses", () => {
   const deployScript = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
   const statusCase = deployScript.match(
-    /case "\$stack_status" in\r?\n\s+(CREATE_COMPLETE\|UPDATE_COMPLETE\|UPDATE_ROLLBACK_COMPLETE\|IMPORT_COMPLETE)\)\r?\n\s+require_names\r?\n\s+require_endpoint\r?\n\s+change_mode="update"\r?\n\s+;;\r?\n\s+\*\)\r?\n\s+echo "Stack \$\{STACK_NAME\} is \$\{stack_status:-unavailable\}\. Refusing to create a change set\."\r?\n\s+exit 1/,
+    /case "\$stack_status" in\r?\n\s+(CREATE_COMPLETE\|UPDATE_COMPLETE\|UPDATE_ROLLBACK_COMPLETE\|IMPORT_COMPLETE)\)\r?\n\s+require_identity\r?\n\s+change_mode="update"\r?\n\s+;;\r?\n\s+\*\)\r?\n\s+echo "Stack \$\{STACK_NAME\} is \$\{stack_status:-unavailable\}\. Refusing to create a change set\."\r?\n\s+exit 1/,
   );
 
   function decision(status: string): "update" | "refuse" {

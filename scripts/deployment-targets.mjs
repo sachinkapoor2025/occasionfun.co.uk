@@ -46,7 +46,7 @@ export const DEMO = {
 export const PRODUCTION = {
   environment: "prod",
   stackName: "occasionfun-co-uk-prod-contact",
-  allowCreate: true,
+  allowCreate: false,
   table: "occasionfun-co-uk-prod-leads",
   contactFunction: "occasionfun-co-uk-prod-contact",
   retryFunction: "occasionfun-co-uk-prod-contact-retry",
@@ -65,8 +65,20 @@ export function originsValue(origins) {
   return origins.join(",");
 }
 
+export const PLATFORM = {
+  environment: "platform",
+  stackName: "occasionfun-co-uk-prod-platform",
+  allowCreate: true,
+  parameterEnvironment: "prod",
+  table: PRODUCTION.table,
+  tableArn: "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-leads",
+  roleArn: "arn:aws:iam::796174527529:role/occasionfun-cloudformation-production-platform",
+  chatEmailFunction: "occasionfun-co-uk-prod-chat-email",
+};
+
 export function targetFor(environment) {
   if (environment === "demo") return DEMO;
   if (environment === "prod") return PRODUCTION;
+  if (environment === "platform") return PLATFORM;
   return null;
 }

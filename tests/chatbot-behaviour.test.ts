@@ -19,7 +19,7 @@ import {
   type ChatRecord,
 } from "../src/lib/chatbot/types";
 import { visitorDetailsSchema } from "../src/lib/chatbot/visitor";
-import { CHAT_UPDATE_ADDITIONS, findUnsafeChanges } from "../scripts/assert-safe-change-set.mjs";
+import { CHAT_UPDATE_ADDITIONS, PRODUCTION_CHAT_ROUTE_ADDITIONS, findUnsafeChanges } from "../scripts/assert-safe-change-set.mjs";
 
 const NOW = new Date("2026-11-29T12:00:00.000Z");
 
@@ -304,9 +304,11 @@ describe("demo change safety", () => {
   });
 
   it("rejects chatbot additions for production", () => {
-    expect(findUnsafeChanges(additions([...CHAT_UPDATE_ADDITIONS]), { mode: "update", environment: "prod" })).toHaveLength(
-      CHAT_UPDATE_ADDITIONS.length,
-    );
+    expect(
+      findUnsafeChanges(additions([...CHAT_UPDATE_ADDITIONS]), { mode: "update", environment: "prod" })
+        .map((finding) => finding.logicalId)
+        .sort(),
+    ).toEqual(CHAT_UPDATE_ADDITIONS.filter((id) => !PRODUCTION_CHAT_ROUTE_ADDITIONS.has(id)).sort());
   });
 
   it("still rejects deletion and replacement of an approved chatbot resource", () => {

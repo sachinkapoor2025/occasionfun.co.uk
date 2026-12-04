@@ -91,10 +91,33 @@ export function resolvePublicEnv(branch, current = {}) {
         `Amplify branch "${name}" refused a contact API that is not the production API.`,
       );
     }
+    const collect = current[ANALYTICS_COLLECT_URL_KEY] ?? "";
+    if (
+      !collect.includes("execute-api.eu-west-2.amazonaws.com") ||
+      !collect.endsWith("/analytics/collect")
+    ) {
+      throw new Error("Production requires its own analytics collect URL.");
+    }
+    if (collect.includes(DEMO.apiId) || collect.includes("aemswyltyc") || collect.includes(PRODUCTION.apiId)) {
+      throw new Error("Production analytics must use the production analytics API.");
+    }
+    const admin = passedAdminEnv(current);
+    if (
+      !admin.NEXT_PUBLIC_COGNITO_POOL_ID ||
+      !admin.NEXT_PUBLIC_COGNITO_CLIENT_ID ||
+      !admin.NEXT_PUBLIC_ADMIN_API_BASE
+    ) {
+      throw new Error("Production requires its own Cognito pool, client, and admin API.");
+    }
+    admin.NEXT_PUBLIC_COGNITO_REGION ||= "eu-west-2";
+    if (admin.NEXT_PUBLIC_ADMIN_API_BASE.includes(PRODUCTION.apiId)) {
+      throw new Error("Production admin API must be separate from the contact API.");
+    }
     return {
       NEXT_PUBLIC_CONTACT_ENDPOINT: PRODUCTION.endpoint,
       NEXT_PUBLIC_SITE_URL: site || PRODUCTION.siteUrl,
-      ...passedAdminEnv(current),
+      [ANALYTICS_COLLECT_URL_KEY]: collect,
+      ...admin,
     };
   }
 

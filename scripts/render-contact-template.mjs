@@ -152,18 +152,9 @@ function removeMarkedRegion(template, beginLabel, endLabel) {
  * idle completion, the notification queue, and the SMTP worker.
  */
 function stripDemoAdmin(template) {
+  // Chat routes stay on the production contact API. Workers move to the platform stack.
   let rendered = removeMarkedRegion(
     template,
-    "BEGIN DEMO CHAT ROUTES",
-    "END DEMO CHAT ROUTES",
-  );
-  rendered = removeMarkedRegion(
-    rendered,
-    "BEGIN DEMO CHAT ENVIRONMENT",
-    "END DEMO CHAT ENVIRONMENT",
-  );
-  rendered = removeMarkedRegion(
-    rendered,
     "BEGIN DEMO CHAT RESOURCES",
     "END DEMO CHAT RESOURCES",
   );
@@ -221,9 +212,12 @@ function stripDemoAdmin(template) {
     "SourceAccount",
     "BEGIN DEMO ADMIN",
     "occasionfun-co-uk-demo-users",
-    "DeletionProtection",
-    "DeletionPolicy",
-    "UpdateReplacePolicy",
+    "DeletionPolicy: Delete",
+    "ChatIdleFunction",
+    "ChatDispatchFunction",
+    "ChatEmailWorkerFunction",
+    "occasionfun-co-uk-chat-idle",
+    "occasionfun-co-uk-chat-email",
     "AnalyticsDeployment",
     "DeployAnalytics",
     "VisitorsTable",
@@ -286,6 +280,17 @@ function stripDemoAdmin(template) {
     if (rendered.includes(leftover)) {
       throw new Error(`Production template still contains ${leftover}.`);
     }
+  }
+  if (!rendered.includes('CHATBOT_ENABLED: "true"')) {
+    throw new Error("Production contact template must enable the chatbot on the contact function.");
+  }
+  for (const route of ["/chat/start", "/chat/message", "/chat/checkpoint", "/chat/complete", "/chat/status", "/chat/interpret"]) {
+    if (!rendered.includes(`Path: ${route}`)) {
+      throw new Error(`Production contact template is missing ${route}.`);
+    }
+  }
+  if (!rendered.includes("dynamodb:TransactWriteItems")) {
+    throw new Error("Production contact function must be able to write chat rows.");
   }
   return rendered;
 }

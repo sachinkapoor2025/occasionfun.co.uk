@@ -155,6 +155,28 @@ function marketingAdditionsAllowed(environment) {
   return environment === "demo";
 }
 
+export const PRODUCTION_CHAT_ROUTE_ADDITIONS = new Set([
+  "ContactFunctionPostChatStartPermission",
+  "ContactFunctionPostChatVisitorMessagePermission",
+  "ContactFunctionPostChatCheckpointPermission",
+  "ContactFunctionPostChatCompletePermission",
+  "ContactFunctionGetChatStatusPermission",
+  "ContactFunctionPostChatInterpretPermission",
+]);
+
+const PRODUCTION_FORBIDDEN_TEXT = [
+  "occasionfun-co-uk-demo-",
+  "occasionfun-co-uk-leads",
+  "eu-west-2_Pw5MnHIuu",
+  "2coqaaar11pbtkrmqb7geprem9",
+  "0e6zpkvbkj",
+  "0yjlr5feea",
+  "aemswyltyc",
+  "ccye2r23v3",
+  "AGGREGATE_MEASUREMENT_ENABLED\":\"true",
+  "AGGREGATE_MEASUREMENT_ENABLED=true",
+];
+
 function chatAdditionsAllowed(environment) {
   return environment === "demo";
 }
@@ -560,6 +582,15 @@ export function findUnsafeChanges(changes, options = {}) {
     const replacement = resource.Replacement ?? "";
     const logicalId = resource.LogicalResourceId ?? "unknown";
     const reasons = [];
+    if (environment === "prod" || environment === "platform") {
+      const serialized = JSON.stringify(change);
+      if (PRODUCTION_FORBIDDEN_TEXT.some((token) => serialized.includes(token))) {
+        reasons.push("cross-environment or disabled-measurement reference");
+      }
+    }
+    if (environment === "platform" && ["LeadsTable", "ContactHttpApi", "ContactFunction", "ContactRetryFunction"].includes(logicalId)) {
+      reasons.push("platform stack must not own the contact resources");
+    }
     const chatScheduleProven = isProvenChatSchedulePermission(
       resource,
       changes,
@@ -593,7 +624,7 @@ export function findUnsafeChanges(changes, options = {}) {
     if (mode === "update" && action === "Add") {
       if (protectedIds.has(logicalId)) {
         reasons.push("protected resource would be created again");
-      } else if (!allowedAdditions.has(logicalId)) {
+      } else if (!allowedAdditions.has(logicalId) && !(environment === "prod" && PRODUCTION_CHAT_ROUTE_ADDITIONS.has(logicalId))) {
         reasons.push("unexpected resource addition");
       }
     }

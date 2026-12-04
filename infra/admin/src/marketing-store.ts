@@ -16,8 +16,8 @@ const AUDIT_PAGE = 20;
 export type SmtpTestStatus = "untested" | "smtp-accepted";
 
 /**
- * Public mailbox settings. The password is not an attribute of this record.
- * passwordSet is a boolean the admin API can read without GetItem on the credential table.
+ * Public mailbox record. The SMTP password is not stored here.
+ * passwordSet means the shared contact SMTP secret is configured for sending.
  */
 export type StoredSettings = {
   host: string;

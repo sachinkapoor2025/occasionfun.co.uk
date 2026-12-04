@@ -196,18 +196,18 @@ describe("live Demo execution policy reconciliation", () => {
   it("keeps the admin API from reading the marketing password and limits the mail role", () => {
     const adminStart = template.indexOf("\n  AdminApiRole:");
     const admin = template.slice(adminStart, template.indexOf("\n  AdminAuthorizerFunction:"));
-    const credentialWrite = admin.slice(admin.indexOf("PolicyName: marketing-credential-write"), admin.indexOf("PolicyName: marketing-mail-invoke"));
-    expect(credentialWrite).toContain("dynamodb:PutItem");
-    expect(credentialWrite).not.toContain("dynamodb:GetItem");
+    expect(admin).not.toContain("PolicyName: marketing-credential-write");
+    expect(admin).not.toContain("secretsmanager:GetSecretValue");
 
     const mailStart = template.indexOf("\n  MarketingMailRole:");
     const mail = template.slice(mailStart, template.indexOf("\n  MarketingMailFunction:"));
-    const credentialRead = mail.slice(mail.indexOf("PolicyName: marketing-credential-read"), mail.indexOf("PolicyName: marketing-rate-limits"));
-    expect(credentialRead).toContain("dynamodb:GetItem");
-    expect(credentialRead).not.toContain("dynamodb:PutItem");
+    const secretRead = mail.slice(mail.indexOf("PolicyName: shared-smtp-secret"), mail.indexOf("PolicyName: marketing-rate-limits"));
+    expect(secretRead).toContain("secretsmanager:GetSecretValue");
+    expect(secretRead).toContain("!Ref SmtpSecretArn");
+    expect(secretRead).not.toContain("dynamodb:GetItem");
+    expect(secretRead).not.toContain("dynamodb:PutItem");
     expect(mail).toContain("!GetAtt MarketingRateLimitTable.Arn");
     expect(mail).not.toContain("LeadsTable");
-    expect(mail).not.toContain("secretsmanager");
-    expect(template.indexOf("SMTP_SECRET_ARN", mailStart)).toBe(-1);
+    expect(mail).not.toContain("MarketingCredentialTable");
   });
 });

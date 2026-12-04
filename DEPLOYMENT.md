@@ -180,11 +180,11 @@ The production stack is `occasionfun-co-uk-prod-contact`. Its parameters are `En
 
 Do not pass `AdminDeploymentPhase`. `scripts/assert-deploy-config.mjs` rejects any value of that parameter for Production. Production rendering removes the Demo admin resources, and the production job exits if `AdminUserPool:` remains in the built template.
 
-The production names are `occasionfun-co-uk-prod-contact`, `occasionfun-co-uk-prod-contact-retry`, and `occasionfun-co-uk-prod-leads`, with a new API Gateway and table. `template.yaml` keeps the existing demo names as literals, including `occasionfun-co-uk-contact-retry`. The validate job renders `template.demo.yaml` and `template.production.yaml` and uploads those files. The demo job downloads `template.demo.yaml` and does not render again. The production job downloads `template.production.yaml` and does not render again. Neither template uses a condition for a table name, log group name, or Lambda function name, and neither sets `SourceAccount`. The demo retry rule does not set `Name`, because the existing demo rule already has a generated name. Production rendering sets `Name` to `occasionfun-co-uk-prod-contact-retry`. CloudFormation otherwise shortens the generated rule name below `occasionfun-co-uk-prod-contact-`, which the production execution role is not allowed to describe.
+The production names are `occasionfun-co-uk-prod-contact`, `occasionfun-co-uk-prod-contact-retry`, and `occasionfun-co-uk-prod-leads`, with the existing API `k20xd6a2pd` and the existing leads table `occasionfun-co-uk-prod-leads`. `template.yaml` keeps the existing demo names as literals, including `occasionfun-co-uk-contact-retry`. The validate job renders `template.demo.yaml` and `template.production.yaml` and uploads those files. The demo job downloads `template.demo.yaml` and does not render again. The production job downloads `template.production.yaml` and does not render again. Neither template uses a condition for a table name, log group name, or Lambda function name, and neither sets `SourceAccount`. The demo retry rule does not set `Name`, because the existing demo rule already has a generated name. Production rendering sets `Name` to `occasionfun-co-uk-prod-contact-retry`. CloudFormation otherwise shortens the generated rule name below `occasionfun-co-uk-prod-contact-`, which the production execution role is not allowed to describe.
 
-Neither application stack declares `ContactRetryFunctionRetrySchedulePermission`. Demo keeps that statement in `occasionfun-co-uk-contact-retry-permission`, described by `infra/contact-api/demo-retry-permission.yaml`. Production keeps it in `occasionfun-co-uk-prod-contact-retry-permission`, described by `infra/contact-api/prod-retry-permission.yaml`. Both templates set `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`. CI validates both files and does not import or deploy them. The production import is complete. The demo import change set remains unexecuted. The change-set guard is the same for both application stacks. Afterward the endpoint must be a different `eu-west-2` API, not `0e6zpkvbkj`.
+Neither application stack declares `ContactRetryFunctionRetrySchedulePermission`. Demo keeps that statement in `occasionfun-co-uk-contact-retry-permission`, described by `infra/contact-api/demo-retry-permission.yaml`. Production keeps it in `occasionfun-co-uk-prod-contact-retry-permission`, described by `infra/contact-api/prod-retry-permission.yaml`. Both templates set `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`. CI validates both files and does not import or deploy them. The production import is complete. The demo import change set remains unexecuted. The change-set guard is the same for both application stacks. The contact endpoint must stay `https://k20xd6a2pd.execute-api.eu-west-2.amazonaws.com/contact`.
 
-`describe-stacks` creates the production stack only when CloudFormation returns the ValidationError line `Stack with id occasionfun-co-uk-prod-contact does not exist` and the production workflow has already passed its environment and variable checks. Access denied, invalid credentials, network errors, throttling, and any other describe error stop the job. An existing stack is updated and is never deleted or recreated. Demo still refuses to create a missing stack.
+The production contact job passes `--allow-create false`. A missing `occasionfun-co-uk-prod-contact` stack stops the job and does not create a replacement. Before a change set is created, the job requires API `k20xd6a2pd`, that contact endpoint, table `occasionfun-co-uk-prod-leads`, and the existing contact and retry function names. The platform stack `occasionfun-co-uk-prod-platform` may still be created once. An existing contact stack is updated and is never deleted or recreated. Demo still refuses to create a missing stack. Access denied, invalid credentials, network errors, throttling, and any other describe error stop the job.
 
 ### Production frontend
 
@@ -209,7 +209,13 @@ Repository secrets, already expected:
 | `AWS_ACCESS_KEY_ID` | Existing key for IAM user `occasionfun-github-deploy`. Used by `deploy-demo` and `deploy-production`. |
 | `AWS_SECRET_ACCESS_KEY` | Matching secret key. Used by both jobs. |
 
-The identity policy for that user is the customer-managed policy `OccasionFunGitHubDemoDeploymentPolicy`. Its source of truth is `infra/iam/occasionfun-github-demo-deployment-policy.json`. Workflows and deploy scripts do not create or update it. It allows `lambda:GetPolicy` only on `occasionfun-co-uk-chat-idle` and `occasionfun-co-uk-chat-dispatch`, and `events:DescribeRule` only on the rules with those names.
+The identity policy for that user is the customer-managed policy `OccasionFunGitHubDemoDeploymentPolicy`. Its source of truth is `infra/iam/occasionfun-github-demo-deployment-policy.json`. Workflows and deploy scripts do not create or update it. It allows `lambda:GetPolicy` only on `occasionfun-co-uk-chat-idle` and `occasionfun-co-uk-chat-dispatch`, and `events:DescribeRule` only on the rules with those names. It keeps the Demo Amplify allow for `branches/demo` and `branches/demo/jobs/*`.
+
+The production platform needs `OccasionFunGitHubProductionPlatformPolicy`, from `infra/iam/occasionfun-github-production-platform-policy.json`, on the same deployment user. Workflows and deploy scripts do not create or attach it. It allows change sets only on `occasionfun-co-uk-prod-platform` when the execution role is `occasionfun-cloudformation-production-platform`. It has no Amplify permissions. It does not grant `dynamodb:*`, `lambda:*`, `apigateway:*`, or `cognito-idp:*`.
+
+Production Amplify publishing uses the same `occasionfun-github-deploy` credentials. `OccasionFunGitHubAmplifyBranchPolicy`, from `infra/iam/occasionfun-github-amplify-branch-policy.json`, allows `GetBranch`, `UpdateBranch`, `ListJobs`, `GetJob`, and `StartJob` on `branches/main` and `branches/main/jobs/*`. It denies `UpdateBranch` and `StartJob` outside `demo`, `demo/*`, `main`, and `main/jobs/*`, and denies `CreateBranch`, `DeleteBranch`, `CreateApp`, and `DeleteApp` outside `demo` and `demo/*`. The hold and publish jobs use `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+
+That execution role is not created by the workflow. Attach both `infra/iam/occasionfun-production-platform-execution-policy.json` and `infra/iam/occasionfun-production-platform-data-policy.json` to it. The data policy covers the new tables, queues, log groups, rules, and HTTP APIs. It does not include `occasionfun-co-uk-prod-leads`.
 
 The workflows do not print those values. Do not create an OIDC role for this path.
 
@@ -235,7 +241,7 @@ Region for every AWS step: `eu-west-2`.
 | Template | `template.demo.yaml` | `template.production.yaml` |
 | Stack | `occasionfun-co-uk-contact` | `occasionfun-co-uk-prod-contact` |
 | CloudFormation role | `occasionfun-cloudformation-demo` | `occasionfun-cloudformation-production` |
-| API | `0e6zpkvbkj` | A new API created by the production stack |
+| API | `0e6zpkvbkj` | `k20xd6a2pd` |
 | Contact Lambda | `occasionfun-co-uk-contact` | `occasionfun-co-uk-prod-contact` |
 | Retry Lambda | `occasionfun-co-uk-contact-retry` | `occasionfun-co-uk-prod-contact-retry` |
 | DynamoDB | `occasionfun-co-uk-leads` | `occasionfun-co-uk-prod-leads` |
@@ -255,6 +261,8 @@ Locally, the same script calls the live demo site:
 ```bash
 node scripts/smoke-demo.mjs
 ```
+
+`production-smoke` runs after a successful production publish. It checks the public site, an empty contact POST, an empty chat start, and an empty chat completion. Those calls must be rejected and must not save a lead, open a conversation, or send mail. Unauthenticated admin, marketing settings, and marketing workspace requests must return HTTP 401. An invalid analytics body must be rejected, and country measurement must answer that it is disabled. A GET of an unused unsubscribe token must return the invalid-link page. The job has no Cognito token, so an authenticated non-admin HTTP 403 check stays manual. It does not send marketing email.
 
 The safety rules themselves are covered by `npm test` without calling AWS.
 

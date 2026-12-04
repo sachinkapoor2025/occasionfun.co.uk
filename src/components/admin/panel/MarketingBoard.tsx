@@ -18,11 +18,11 @@ import {
 
 const MESSAGES: Record<string, string> = {
   invalid_body: "The settings request could not be read.",
-  invalid_settings: "Enter a mail host, port 465 or 587, a username, and a password of at least 8 characters.",
+  invalid_settings: "Enter a mail host, port 465 or 587, and a username. Do not enter a password.",
   invalid_sender: "Enter a sender name and email address. A sender list can hold 20 addresses.",
   invalid_allowlist: "Enter up to 50 valid email addresses, one per line.",
   invalid_recipient: "Enter the email address that should receive the test message, and choose a sender.",
-  smtp_unconfigured: "Save the SMTP host, username, and password before sending a test.",
+  smtp_unconfigured: "Save the mailbox record before sending a test. Delivery uses the shared SMTP secret.",
   smtp_failed: "The mail server did not accept the connection.",
   sender_not_found: "That sender is no longer saved.",
   rate_limited: "Too many test messages were sent. Wait 15 minutes and try again.",
@@ -41,7 +41,6 @@ export function MarketingBoard({ onUnauthorised }: { onUnauthorised: () => void 
   const [host, setHost] = useState("");
   const [port, setPort] = useState<465 | 587>(465);
   const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [allowlistText, setAllowlistText] = useState("");
   const [senderName, setSenderName] = useState("");
   const [senderEmail, setSenderEmail] = useState("");
@@ -80,12 +79,11 @@ export function MarketingBoard({ onUnauthorised }: { onUnauthorised: () => void 
     };
   }, [onUnauthorised]);
 
-  function applyOverview(result: MarketingOverview, keepPassword = false) {
+  function applyOverview(result: MarketingOverview) {
     setOverview(result);
     setHost(result.settings.host ?? "");
     setPort(result.settings.port ?? 465);
     setUsername(result.settings.username ?? "");
-    if (!keepPassword) setPassword("");
     setAllowlistText(result.allowlist.emails.join("\n"));
     setTestSenderId((current) =>
       result.senders.some((sender) => sender.id === current) ? current : (result.senders[0]?.id ?? ""),
@@ -126,9 +124,8 @@ export function MarketingBoard({ onUnauthorised }: { onUnauthorised: () => void 
           host,
           port,
           username,
-          ...(password ? { password } : {}),
         }),
-      password ? "SMTP settings saved. The password was replaced." : "SMTP settings saved. The saved password was kept.",
+      "Mailbox record saved. Delivery uses the shared SMTP secret.",
     );
   }
 
@@ -146,8 +143,8 @@ export function MarketingBoard({ onUnauthorised }: { onUnauthorised: () => void 
       <form onSubmit={saveSettings} className="rounded-lg border border-slate-200 bg-surface p-4">
         <h2 className="font-display text-2xl text-navy-900">SMTP</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          These settings are only for marketing mail. Enquiry notifications keep their own mailbox. A saved
-          password is never shown again. Leave the password blank to keep it, or type a new one to replace it.
+          Marketing mail uses the same SMTP secret as contact and chatbot messages. This form does not
+          store a password. Host, port, and username are the saved mailbox record.
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className={labelClass}>
@@ -169,20 +166,11 @@ export function MarketingBoard({ onUnauthorised }: { onUnauthorised: () => void 
             Username
             <input className={fieldClass} value={username} autoComplete="off" onChange={(event) => setUsername(event.target.value)} required />
           </label>
-          <label className={labelClass}>
-            Password
-            <input
-              className={fieldClass}
-              type="password"
-              value={password}
-              autoComplete="new-password"
-              placeholder={loaded?.settings.passwordSet ? "Saved password stays unless you replace it" : "Required the first time"}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>
         </div>
         <p className="mt-3 text-sm text-slate-600">
-          {loaded?.settings.passwordSet ? "A password is saved for this mailbox." : "No marketing password is saved yet."}
+          {loaded?.settings.passwordSet
+            ? "The shared SMTP secret is configured. No marketing password is stored."
+            : "The shared SMTP secret is not configured yet."}
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
           <Button type="submit" disabled={busy}>Save SMTP settings</Button>
@@ -192,7 +180,7 @@ export function MarketingBoard({ onUnauthorised }: { onUnauthorised: () => void 
             disabled={busy}
             onClick={() =>
               void run(
-                (token) => testMarketingConnection(token, { host, port, username, ...(password ? { password } : {}) }),
+                (token) => testMarketingConnection(token, { host, port, username }),
                 "The mail server accepted the connection. No message was sent.",
               )
             }
@@ -347,7 +335,7 @@ export function MarketingBoard({ onUnauthorised }: { onUnauthorised: () => void 
       >
         <h2 className="font-display text-2xl text-navy-900">Test email</h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          A test can go to any address. It uses the saved SMTP password and the chosen sender. It does not use the campaign allowlist.
+          A test can go to any address. It uses the shared SMTP secret and the chosen sender. It does not use the campaign allowlist.
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className={labelClass}>

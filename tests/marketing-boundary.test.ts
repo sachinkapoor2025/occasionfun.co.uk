@@ -17,36 +17,34 @@ function block(logicalId: string): string {
 }
 
 describe("marketing credential boundary", () => {
-  it("lets the admin role write the credential and lets only the mail role read it", () => {
+  it("lets marketing mail read only the shared SMTP secret", () => {
     const admin = block("AdminApiRole");
-    const write = admin.slice(admin.indexOf("PolicyName: marketing-credential-write"), admin.indexOf("PolicyName: marketing-mail-invoke"));
-    expect(write).toContain("dynamodb:PutItem");
-    expect(write).not.toContain("dynamodb:GetItem");
-    expect(write).not.toContain("dynamodb:Query");
-    expect(write).not.toContain("dynamodb:Scan");
+    expect(admin).not.toContain("PolicyName: marketing-credential-write");
+    expect(admin).not.toContain("secretsmanager:GetSecretValue");
     expect(admin).toContain("lambda:InvokeFunction");
     expect(admin).toContain("!GetAtt MarketingMailFunction.Arn");
 
     const mail = block("MarketingMailRole");
-    const credentialRead = mail.slice(mail.indexOf("PolicyName: marketing-credential-read"), mail.indexOf("PolicyName: marketing-rate-limits"));
+    const credentialRead = mail.slice(mail.indexOf("PolicyName: shared-smtp-secret"), mail.indexOf("PolicyName: marketing-rate-limits"));
     const rateLimits = mail.slice(mail.indexOf("PolicyName: marketing-rate-limits"));
-    expect(credentialRead).toContain("dynamodb:GetItem");
-    expect(credentialRead).not.toContain("dynamodb:PutItem");
-    expect(credentialRead).toContain("!GetAtt MarketingCredentialTable.Arn");
+    expect(credentialRead).not.toContain("dynamodb:");
+    expect(credentialRead).toContain("secretsmanager:GetSecretValue");
+    expect(credentialRead).toContain("!Ref SmtpSecretArn");
+    expect(credentialRead).not.toContain("MarketingCredentialTable");
     expect(rateLimits).toContain("dynamodb:GetItem");
     expect(rateLimits).toContain("dynamodb:PutItem");
     expect(rateLimits).toContain("!GetAtt MarketingRateLimitTable.Arn");
     expect(rateLimits).not.toContain("MarketingCredentialTable");
     expect(mail).not.toContain("LeadsTable");
-    expect(mail).not.toContain("secretsmanager");
-    expect(mail).not.toContain("SMTP_SECRET");
+    expect(mail).toContain("secretsmanager:GetSecretValue");
+    expect(mail).toContain("!Ref SmtpSecretArn");
     expect(mail).not.toContain("lambda:InvokeFunction");
 
     const fn = block("MarketingMailFunction");
-    expect(fn).toContain("MARKETING_CREDENTIAL_TABLE_NAME");
+    expect(fn).toContain("SMTP_SECRET_ARN: !Ref SmtpSecretArn");
     expect(fn).toContain("MARKETING_RATE_TABLE_NAME");
     expect(fn).not.toContain("LEADS_TABLE_NAME");
-    expect(fn).not.toContain("SMTP_SECRET");
+    expect(fn).not.toContain("MARKETING_CREDENTIAL_TABLE_NAME");
     expect(fn).not.toContain("FunctionUrl");
 
     const permission = block("MarketingMailInvokePermission");

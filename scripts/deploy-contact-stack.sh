@@ -34,6 +34,18 @@ REQUESTED_ROLE_ARN=""
 ROLE_ARN=""
 DEMO_CLOUDFORMATION_ROLE_ARN="arn:aws:iam::796174527529:role/occasionfun-cloudformation-demo"
 PRODUCTION_CLOUDFORMATION_ROLE_ARN="arn:aws:iam::796174527529:role/occasionfun-cloudformation-production"
+PLATFORM_CLOUDFORMATION_ROLE_ARN="arn:aws:iam::796174527529:role/occasionfun-cloudformation-production-platform"
+
+retain_platform_stack_policy() {
+  aws cloudformation set-stack-policy \
+    --stack-name "$STACK_NAME" \
+    --stack-policy-body "file://${ROOT}/infra/iam/occasionfun-prod-platform-stack-policy.json" \
+    --region "$AWS_REGION"
+  aws cloudformation update-termination-protection \
+    --enable-termination-protection \
+    --stack-name "$STACK_NAME" \
+    --region "$AWS_REGION"
+}
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -78,6 +90,18 @@ elif [ "$ENVIRONMENT" = "prod" ]; then
   fi
   ROLE_ARN="$PRODUCTION_CLOUDFORMATION_ROLE_ARN"
   echo "Production change sets use CloudFormation role ${ROLE_ARN}."
+elif [ "$ENVIRONMENT" = "platform" ]; then
+  if [ "$REQUESTED_ROLE_ARN" = "$DEMO_CLOUDFORMATION_ROLE_ARN" ] || [ "$REQUESTED_ROLE_ARN" = "$PRODUCTION_CLOUDFORMATION_ROLE_ARN" ]; then
+    echo "Platform deployment cannot use the contact CloudFormation execution role."
+    exit 1
+  fi
+  if [ -n "$REQUESTED_ROLE_ARN" ] && [ "$REQUESTED_ROLE_ARN" != "$PLATFORM_CLOUDFORMATION_ROLE_ARN" ]; then
+    echo "Platform deployment rejected a different CloudFormation execution role."
+    echo "Expected: $PLATFORM_CLOUDFORMATION_ROLE_ARN"
+    exit 1
+  fi
+  ROLE_ARN="$PLATFORM_CLOUDFORMATION_ROLE_ARN"
+  echo "Platform change sets use CloudFormation role ${ROLE_ARN}."
 fi
 
 export AWS_REGION="eu-west-2"
@@ -140,6 +164,37 @@ require_physical() {
   fi
 }
 
+require_platform() {
+  local pool worker
+  pool="$(physical_id AdminUserPool)"
+  if [ -z "$pool" ] || [ "$pool" = "None" ] || [ "$pool" = "eu-west-2_Pw5MnHIuu" ]; then
+    echo "Production Cognito user pool was not created as a new pool."
+    exit 1
+  fi
+  worker="$(physical_id ChatEmailWorkerFunction)"
+  if [ "$worker" != "occasionfun-co-uk-prod-chat-email" ]; then
+    echo "Chat email worker does not use the production name."
+    exit 1
+  fi
+  if aws cloudformation describe-stack-resource \
+    --stack-name "$STACK_NAME" \
+    --logical-resource-id LeadsTable \
+    --region "$AWS_REGION" \
+    >/dev/null 2>&1; then
+    echo "Platform stack must not own the leads table."
+    exit 1
+  fi
+}
+
+require_identity() {
+  if [ "$ENVIRONMENT" = "platform" ]; then
+    require_platform
+  else
+    require_names
+    require_endpoint
+  fi
+}
+
 require_names() {
   require_physical LeadsTable "$EXPECTED_TABLE"
   require_physical ContactFunction "$EXPECTED_CONTACT_FUNCTION"
@@ -183,6 +238,12 @@ require_endpoint() {
         exit 1
         ;;
     esac
+    if [ "$endpoint" != "$EXPECTED_ENDPOINT" ]; then
+      echo "Deployed API endpoint is not the existing production endpoint."
+      echo "Expected: $EXPECTED_ENDPOINT"
+      echo "Actual: $endpoint"
+      exit 1
+    fi
   fi
   echo "Contact endpoint check passed."
 }
@@ -209,8 +270,7 @@ case "$classification" in
   exists)
     case "$stack_status" in
       CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE|IMPORT_COMPLETE)
-        require_names
-        require_endpoint
+        require_identity
         change_mode="update"
         ;;
       *)
@@ -241,6 +301,11 @@ if [ "$ENVIRONMENT" = "demo" ]; then
   run_node "$ROOT/scripts/assert-demo-analytics-template.mjs" --template "$template"
 fi
 
+S3_PREFIX="$ENVIRONMENT"
+if [ "$ENVIRONMENT" = "platform" ]; then
+  S3_PREFIX="prod-platform"
+fi
+
 log="$(mktemp)"
 sam_args=(
   deploy
@@ -249,7 +314,7 @@ sam_args=(
   --region "$AWS_REGION"
   --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM CAPABILITY_AUTO_EXPAND
   --resolve-s3
-  --s3-prefix "$ENVIRONMENT"
+  --s3-prefix "$S3_PREFIX"
   --no-execute-changeset
   --no-confirm-changeset
   --no-fail-on-empty-changeset
@@ -259,6 +324,8 @@ if [ "$ENVIRONMENT" = "demo" ]; then
   sam_args+=(--role-arn "$DEMO_CLOUDFORMATION_ROLE_ARN")
 elif [ "$ENVIRONMENT" = "prod" ]; then
   sam_args+=(--role-arn "$PRODUCTION_CLOUDFORMATION_ROLE_ARN")
+elif [ "$ENVIRONMENT" = "platform" ]; then
+  sam_args+=(--role-arn "$PLATFORM_CLOUDFORMATION_ROLE_ARN")
 fi
 set +e
 sam "${sam_args[@]}" \
@@ -284,8 +351,10 @@ esac
 
 if grep -q "No changes to deploy" "$log"; then
   echo "CloudFormation reported no changes. Existing resources were left in place."
-  require_names
-  require_endpoint
+  require_identity
+  if [ "$ENVIRONMENT" = "platform" ]; then
+    retain_platform_stack_policy
+  fi
   exit 0
 fi
 
@@ -346,6 +415,8 @@ if [ "$ENVIRONMENT" = "demo" ]; then
       ;;
   esac
   checker_args+=(--environment demo --analytics-deployment "$analytics_deployment")
+elif [ "$ENVIRONMENT" = "prod" ] || [ "$ENVIRONMENT" = "platform" ]; then
+  checker_args+=(--environment "$ENVIRONMENT")
 fi
 if ! run_node "$ROOT/scripts/assert-safe-change-set.mjs" "${checker_args[@]}"; then
   echo "Deleting the unexecuted change set."
@@ -366,6 +437,18 @@ else
   aws cloudformation wait stack-update-complete --stack-name "$STACK_NAME" --region "$AWS_REGION"
 fi
 
-require_names
-require_endpoint
+require_identity
+if [ "$ENVIRONMENT" = "prod" ]; then
+  aws cloudformation set-stack-policy \
+    --stack-name "$STACK_NAME" \
+    --stack-policy-body "file://${ROOT}/infra/iam/occasionfun-prod-contact-stack-policy.json" \
+    --region "$AWS_REGION"
+  aws cloudformation update-termination-protection \
+    --enable-termination-protection \
+    --stack-name "$STACK_NAME" \
+    --region "$AWS_REGION"
+fi
+if [ "$ENVIRONMENT" = "platform" ]; then
+  retain_platform_stack_policy
+fi
 echo "Stack ${STACK_NAME} update completed without replacing protected resources."

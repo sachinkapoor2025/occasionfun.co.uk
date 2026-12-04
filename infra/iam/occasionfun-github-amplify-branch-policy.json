@@ -1,0 +1,40 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyAmplifyMutationsOutsideExactBranches",
+      "Effect": "Deny",
+      "Action": ["amplify:UpdateBranch", "amplify:StartJob"],
+      "NotResource": [
+        "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/demo",
+        "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/demo/*",
+        "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/main",
+        "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/main/jobs/*"
+      ]
+    },
+    {
+      "Sid": "DenyAmplifyBranchLifecycleOutsideDemo",
+      "Effect": "Deny",
+      "Action": ["amplify:CreateBranch", "amplify:DeleteBranch", "amplify:CreateApp", "amplify:DeleteApp"],
+      "NotResource": [
+        "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/demo",
+        "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/demo/*"
+      ]
+    },
+    {
+      "Sid": "PublishProductionAmplifyBranch",
+      "Effect": "Allow",
+      "Action": [
+        "amplify:GetBranch",
+        "amplify:UpdateBranch",
+        "amplify:ListJobs",
+        "amplify:GetJob",
+        "amplify:StartJob"
+      ],
+      "Resource": [
+        "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/main",
+        "arn:aws:amplify:eu-west-2:796174527529:apps/d2oib89bmco9su/branches/main/jobs/*"
+      ]
+    }
+  ]
+}

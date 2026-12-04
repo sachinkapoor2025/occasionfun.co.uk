@@ -102,6 +102,8 @@ Globals:
 Resources:
   LeadsTable:
     Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       TableName: occasionfun-co-uk-leads
       BillingMode: PAY_PER_REQUEST
@@ -128,6 +130,7 @@ Resources:
         PointInTimeRecoveryEnabled: true
       SSESpecification:
         SSEEnabled: true
+      DeletionProtectionEnabled: true
       TimeToLiveSpecification:
         AttributeName: expiresAt
         Enabled: true
@@ -175,19 +178,16 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SmtpSecretArn
-            - !If
-              - IsProduction
-              - !Ref AWS::NoValue
-              - Effect: Allow
-                Action: dynamodb:TransactWriteItems
-                Resource: !GetAtt LeadsTable.Arn
-                Condition:
-                  ForAllValues:StringLike:
-                    dynamodb:LeadingKeys:
-                      - "chat#*"
-                      - "chat-outbox#*"
-                  "Null":
-                    dynamodb:LeadingKeys: "false"
+            - Effect: Allow
+              Action: dynamodb:TransactWriteItems
+              Resource: !GetAtt LeadsTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  dynamodb:LeadingKeys:
+                    - "chat#*"
+                    - "chat-outbox#*"
+                "Null":
+                  dynamodb:LeadingKeys: "false"
       Events:
         PostContact:
           Type: HttpApi
@@ -737,14 +737,6 @@ Resources:
                   - dynamodb:DeleteItem
                   - dynamodb:Query
                 Resource: !GetAtt MarketingSettingsTable.Arn
-        - PolicyName: marketing-credential-write
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - dynamodb:PutItem
-                Resource: !GetAtt MarketingCredentialTable.Arn
         - PolicyName: marketing-mail-invoke
           PolicyDocument:
             Version: "2012-10-17"
@@ -909,7 +901,7 @@ Resources:
           COGNITO_CLIENT_ID: !Ref AdminUserPoolClient
           LEADS_TABLE_NAME: !Ref LeadsTable
           MARKETING_TABLE_NAME: !Ref MarketingSettingsTable
-          MARKETING_CREDENTIAL_TABLE_NAME: !Ref MarketingCredentialTable
+          MARKETING_SMTP_CONFIGURED: "true"
           MARKETING_MAIL_FUNCTION_NAME: !Ref MarketingMailFunction
           MARKETING_DIRECTORY_TABLE_NAME: !Ref MarketingDirectoryTable
           MARKETING_CAMPAIGN_TABLE_NAME: !Ref MarketingCampaignTable
@@ -1731,11 +1723,8 @@ Resources:
       SourceAccount: !Ref AWS::AccountId
       SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/POST/marketing/allowlist
 
-  # Password table. SSE encrypts the disk copy. Access isolation is the IAM split below:
-  # the admin role may PutItem and may not GetItem. Point-in-time recovery is off so a
-  # replaced password is not kept in this table's continuous backup. Retain keeps the
-  # current item if the stack is deleted. Neither SSE nor disabling PITR replaces the
-  # GetItem deny. An operator who can create an on-demand backup could still copy it.
+  # Retained so an existing demo item is not deleted. No function can read or write it.
+  # SMTP authentication uses the contact secret instead of a password stored here.
   MarketingCredentialTable:
     Type: AWS::DynamoDB::Table
     Condition: DeployAdminApi
@@ -1815,14 +1804,13 @@ Resources:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
                 Resource: !Sub "${MarketingMailLogGroup.Arn}:*"
-        - PolicyName: marketing-credential-read
+        - PolicyName: shared-smtp-secret
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
-                Action:
-                  - dynamodb:GetItem
-                Resource: !GetAtt MarketingCredentialTable.Arn
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SmtpSecretArn
         - PolicyName: marketing-rate-limits
           PolicyDocument:
             Version: "2012-10-17"
@@ -1847,10 +1835,10 @@ Resources:
       MemorySize: 256
       CodeUri: admin-dist/
       Timeout: 8
-      Description: Demo-only marketing SMTP verify and test send. No leads access and no contact SMTP secret.
+      Description: Marketing SMTP verify and test send through the existing contact SMTP secret.
       Environment:
         Variables:
-          MARKETING_CREDENTIAL_TABLE_NAME: !Ref MarketingCredentialTable
+          SMTP_SECRET_ARN: !Ref SmtpSecretArn
           MARKETING_RATE_TABLE_NAME: !Ref MarketingRateLimitTable
 
   MarketingMailInvokePermission:
@@ -2036,22 +2024,13 @@ Resources:
                 Resource:
                   - !GetAtt MarketingCampaignTable.Arn
                   - !Sub "${MarketingCampaignTable.Arn}/index/*"
-        - PolicyName: marketing-credential-read
+        - PolicyName: shared-smtp-secret
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
-                Action:
-                  - dynamodb:GetItem
-                Resource: !GetAtt MarketingCredentialTable.Arn
-        - PolicyName: marketing-settings-read
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - dynamodb:GetItem
-                Resource: !GetAtt MarketingSettingsTable.Arn
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SmtpSecretArn
         - PolicyName: marketing-send-queue
           PolicyDocument:
             Version: "2012-10-17"
@@ -2079,13 +2058,12 @@ Resources:
       CodeUri: admin-dist/
       Timeout: 20
       ReservedConcurrentExecutions: 2
-      Description: Demo marketing queue worker. No leads access and no contact SMTP secret.
+      Description: Marketing queue worker. Sends through the existing contact SMTP secret.
       Environment:
         Variables:
           MARKETING_DIRECTORY_TABLE_NAME: !Ref MarketingDirectoryTable
           MARKETING_CAMPAIGN_TABLE_NAME: !Ref MarketingCampaignTable
-          MARKETING_TABLE_NAME: !Ref MarketingSettingsTable
-          MARKETING_CREDENTIAL_TABLE_NAME: !Ref MarketingCredentialTable
+          SMTP_SECRET_ARN: !Ref SmtpSecretArn
           MARKETING_PUBLIC_BASE_URL: !GetAtt MarketingPublicHttpApi.ApiEndpoint
           MARKETING_SMTP_MAX_PER_MINUTE: "30"
 

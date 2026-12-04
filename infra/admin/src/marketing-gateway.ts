@@ -72,14 +72,12 @@ export function mailGateway(invoke: LambdaInvoke): MailGateway {
   }
   return {
     verify(input) {
-      const payload: Record<string, unknown> = {
+      return dispatch({
         action: "verify",
         host: input.host,
         port: input.port,
         username: input.username,
-      };
-      if (input.password) payload.password = input.password;
-      return dispatch(payload);
+      });
     },
     sendTest(input) {
       return dispatch({

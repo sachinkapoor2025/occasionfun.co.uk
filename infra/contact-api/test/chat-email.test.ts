@@ -465,17 +465,17 @@ describe("chat notification boundaries", () => {
     expect(production).not.toContain("ChatEmailQueue");
     expect(production).not.toContain("ChatEmailWorkerFunction");
     expect(production).not.toContain("occasionfun-co-uk-chat-email");
-    expect(production).not.toContain("/chat/start");
-    expect(production).not.toContain("/chat/message");
-    expect(production).not.toContain("/chat/checkpoint");
-    expect(production).not.toContain("/chat/complete");
-    expect(production).not.toContain("/chat/status");
-    expect(production).not.toContain("/chat/interpret");
-    expect(production).not.toContain("CHATBOT_ENABLED");
+    expect(production).toContain("/chat/start");
+    expect(production).toContain("/chat/message");
+    expect(production).toContain("/chat/checkpoint");
+    expect(production).toContain("/chat/complete");
+    expect(production).toContain("/chat/status");
+    expect(production).toContain("/chat/interpret");
+    expect(production).toContain("CHATBOT_ENABLED: \"true\"");
     expect(production).not.toContain("ChatIdleFunction");
     expect(production).not.toContain("ChatDispatchFunction");
     expect(production).not.toContain("ChatEmailDLQ");
-    expect(production).not.toContain("BEGIN DEMO CHAT");
+    expect(production).not.toContain("BEGIN DEMO CHAT RESOURCES");
     expect(template).toContain("CHATBOT_ENABLED: \"true\"");
     expect(template).toContain("Path: /chat/start");
     expect(template).toContain("Path: /contact");
@@ -517,6 +517,6 @@ describe("demo chat interpretation route", () => {
       expect(block).not.toMatch(/Authorizer|Auth:/);
       expect(block).not.toContain("/chat/interpret");
     }
-    expect(renderContactTemplate(template, "prod")).not.toContain("/chat/interpret");
+    expect(renderContactTemplate(template, "prod")).toContain("/chat/interpret");
   });
 });

@@ -1,8 +1,7 @@
 import { createDynamoCatalog } from "./marketing-catalog-dynamo";
 import { processDelivery, type SendMessage } from "./marketing-engine";
 import { createSmtpMailer } from "./marketing-mail";
-import { readCredentialPassword } from "./marketing-mail-handler";
-import { createDynamoMarketingStore } from "./marketing-store";
+import { readSharedSmtpSettings } from "./smtp-secret";
 
 type Record = { messageId?: string; body?: string };
 
@@ -14,14 +13,11 @@ function configuredLimit(): number {
 export async function handler(event: { Records?: Record[] }): Promise<{ batchItemFailures: { itemIdentifier: string }[] }> {
   const directory = process.env.MARKETING_DIRECTORY_TABLE_NAME?.trim();
   const campaigns = process.env.MARKETING_CAMPAIGN_TABLE_NAME?.trim();
-  const settingsTable = process.env.MARKETING_TABLE_NAME?.trim();
-  const credentialTable = process.env.MARKETING_CREDENTIAL_TABLE_NAME?.trim();
   const publicBaseUrl = process.env.MARKETING_PUBLIC_BASE_URL?.trim() ?? "";
-  if (!directory || !campaigns || !settingsTable || !credentialTable || !publicBaseUrl.startsWith("https://")) {
+  if (!directory || !campaigns || !process.env.SMTP_SECRET_ARN?.trim() || !publicBaseUrl.startsWith("https://")) {
     return { batchItemFailures: (event.Records ?? []).map((record) => ({ itemIdentifier: record.messageId ?? "" })) };
   }
   const catalog = createDynamoCatalog(directory, campaigns);
-  const settings = createDynamoMarketingStore(settingsTable);
   const mail = createSmtpMailer();
   const failures: { itemIdentifier: string }[] = [];
   for (const record of event.Records ?? []) {
@@ -38,13 +34,15 @@ export async function handler(event: { Records?: Record[] }): Promise<{ batchIte
       { now: new Date(), newId: () => crypto.randomUUID() },
       {
         async send(outbound) {
-          const stored = await settings.getSettings();
-          const password = await readCredentialPassword(credentialTable);
-          if (!stored || !password) throw Object.assign(new Error("not_configured"), { code: "ECONNECTION" });
-          await mail.send(
-            { host: stored.host, port: stored.port, username: stored.username, password },
-            { from: outbound.from, to: outbound.to, subject: outbound.subject, text: outbound.text, html: outbound.html },
-          );
+          const transport = await readSharedSmtpSettings();
+          if (!transport) throw Object.assign(new Error("not_configured"), { code: "ECONNECTION" });
+          await mail.send(transport, {
+            from: outbound.from,
+            to: outbound.to,
+            subject: outbound.subject,
+            text: outbound.text,
+            html: outbound.html,
+          });
         },
       },
       { publicBaseUrl, limitPerMinute: configuredLimit(), claimToken: crypto.randomUUID() },

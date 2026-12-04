@@ -188,9 +188,9 @@ describe("contact API environments", () => {
     expect(secret).toContain(
       'AllowedPattern: "^arn:aws:secretsmanager:eu-west-2:[0-9]{12}:secret:occasionfun-co-uk/contact/smtp-.+$"',
     );
-    expect(template.match(/SMTP_SECRET_ARN: !Ref SmtpSecretArn/g)).toHaveLength(3);
+    expect(template.match(/SMTP_SECRET_ARN: !Ref SmtpSecretArn/g)).toHaveLength(5);
     expect(template).not.toMatch(/Type:\s*AWS::SecretsManager::Secret/);
-    expect(template.match(/secretsmanager:GetSecretValue/g)).toHaveLength(3);
+    expect(template.match(/secretsmanager:GetSecretValue/g)).toHaveLength(5);
 
     const demoPhysicalNames = new Set(Object.values(demoNames).filter((name) => name !== "[DEMO]"));
     const prodPhysicalNames = new Set(Object.values(prodNames).filter((name) => name !== "[PROD]"));
@@ -377,21 +377,14 @@ describe("contact API environments", () => {
     expect(leadsPolicy).not.toContain("dynamodb:DeleteItem");
     const marketingPolicy = resources.slice(
       resources.indexOf("PolicyName: marketing-settings"),
-      resources.indexOf("PolicyName: marketing-credential-write"),
+      resources.indexOf("PolicyName: marketing-mail-invoke"),
     );
     expect(marketingPolicy).toContain("dynamodb:PutItem");
     expect(marketingPolicy).toContain("!GetAtt MarketingSettingsTable.Arn");
     expect(marketingPolicy).not.toContain("MarketingCredentialTable");
     expect(marketingPolicy).not.toContain("LeadsTable");
     expect(marketingPolicy).not.toContain("secretsmanager");
-    const credentialPolicy = resources.slice(
-      resources.indexOf("PolicyName: marketing-credential-write"),
-      resources.indexOf("PolicyName: marketing-mail-invoke"),
-    );
-    expect(credentialPolicy).toContain("dynamodb:PutItem");
-    expect(credentialPolicy).not.toContain("dynamodb:GetItem");
-    expect(credentialPolicy).toContain("!GetAtt MarketingCredentialTable.Arn");
-    expect(credentialPolicy).not.toContain("LeadsTable");
+    expect(resources).not.toContain("PolicyName: marketing-credential-write");
     expect(resources).not.toContain("AWS::DynamoDB::Table");
     expect(resources).not.toContain("SmtpSecretArn");
     const production = renderContactTemplate(template, "prod");
@@ -413,9 +406,11 @@ describe("contact API environments", () => {
     expect(production).not.toContain("MARKETING_MAIL_FUNCTION_NAME");
     expect(production).not.toContain("nodejs22.x");
     expect(production).not.toContain("SourceAccount");
-    expect(production).not.toContain("DeletionProtection");
-    expect(production).not.toContain("DeletionPolicy");
-    expect(production).not.toContain("UpdateReplacePolicy");
+    expect(production).toContain("DeletionProtectionEnabled: true");
+    expect(production).toContain("DeletionPolicy: Retain");
+    expect(production).toContain("UpdateReplacePolicy: Retain");
+    expect(production).not.toContain("DeletionPolicy: Delete");
+    expect(production).not.toContain("DeletionProtection: !If");
     expect(production).toContain("Timeout: 30");
     expect(production).toContain("TableName: occasionfun-co-uk-prod-leads");
     const demo = renderContactTemplate(template, "demo");

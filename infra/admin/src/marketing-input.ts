@@ -44,7 +44,9 @@ function passwordValue(value: unknown): string | null | "invalid" {
 }
 
 export function readSmtpInput(record: Record<string, unknown>): SmtpInput | null {
-  if (!exactKeys(record, ["host", "port", "username", "password"])) return null;
+  const keys = Object.keys(record);
+  if (!["host", "port", "username"].every((key) => keys.includes(key))) return null;
+  if (!keys.every((key) => ["host", "port", "username", "password"].includes(key))) return null;
   if (typeof record.host !== "string" || typeof record.username !== "string") return null;
   const host = record.host.trim().toLowerCase();
   const username = record.username.trim();
