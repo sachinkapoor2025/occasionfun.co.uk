@@ -46,6 +46,21 @@ export function assertPreflight(status, headers) {
   }
 }
 
+/**
+ * An unauthenticated call to a protected admin route must be rejected.
+ * HTTP 404 means API Gateway has no route, so the admin panel cannot read it.
+ */
+export function assertProtectedRoute(status) {
+  if (status === 404) {
+    throw new Error(
+      "Demo admin route is missing. An unauthenticated request must be rejected, not answered as Not Found.",
+    );
+  }
+  if (status !== 401 && status !== 403) {
+    throw new Error(`Demo admin route returned HTTP ${status}.`);
+  }
+}
+
 export function assertInvalidEnquiry(status, body) {
   let payload = null;
   try {
@@ -99,10 +114,21 @@ export async function runSmokeChecks({ fetchImpl = fetch } = {}) {
   assertInvalidEnquiry(invalid.status, invalidBody);
   assertNoSecrets("Demo API invalid request", invalidBody);
 
+  const protectedRoutes = ["/conversations", "/analytics/visitors", "/analytics/page-views"];
+  const protectedStatuses = [];
+  for (const path of protectedRoutes) {
+    const response = await fetchImpl(`${DEMO.adminApiBase}${path}`, { redirect: "manual" });
+    const body = await readBody(response);
+    assertProtectedRoute(response.status);
+    assertNoSecrets(`Demo admin route ${path}`, body);
+    protectedStatuses.push(response.status);
+  }
+
   return {
     websiteStatus: website.status,
     preflightStatus: preflight.status,
     invalidStatus: invalid.status,
+    protectedStatuses,
     credentialMarkers: "absent",
   };
 }

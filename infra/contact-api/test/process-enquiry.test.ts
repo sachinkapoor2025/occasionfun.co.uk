@@ -542,6 +542,37 @@ describe("retryDueNotifications", () => {
     expect(harness.get(storedLead().idempotencyKey)?.notificationStatus).toBe("sent");
   });
 
+  it("retries only pending and sending contact rows and leaves a chat row untouched", async () => {
+    const harness = createStore();
+    const statuses: string[] = [];
+    const listDue = harness.store.listDue.bind(harness.store);
+    harness.store.listDue = (status, dueBefore, limit) => {
+      statuses.push(status);
+      return listDue(status, dueBefore, limit);
+    };
+    const chatKey = "chat#11111111-1111-4111-8111-111111111111";
+    harness.seed(storedLead());
+    harness.seed(
+      storedLead({
+        idempotencyKey: chatKey,
+        leadId: "chat-row",
+        notificationStatus: "chat-active" as LeadRecord["notificationStatus"],
+        notificationDueAt: "2020-01-01T00:00:00.000Z",
+      }),
+    );
+    const sent: string[] = [];
+    await retryDueNotifications(
+      deps(harness.store, async (lead) => {
+        sent.push(lead.idempotencyKey);
+      }),
+    );
+
+    expect(statuses).toEqual(["pending", "sending"]);
+    expect(sent).toEqual([storedLead().idempotencyKey]);
+    expect(harness.get(chatKey)?.notificationStatus).toBe("chat-active");
+    expect(harness.get(storedLead().idempotencyKey)?.notificationStatus).toBe("sent");
+  });
+
   it("does not release a sending lock owned by another invocation", async () => {
     const harness = createStore();
     const key = storedLead().idempotencyKey;

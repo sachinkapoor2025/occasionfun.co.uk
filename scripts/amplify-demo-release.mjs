@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { AWS_REGION, DEMO } from "./deployment-targets.mjs";
+import { AWS_REGION, DEMO, PRODUCTION } from "./deployment-targets.mjs";
 
 /**
  * GitHub Actions is the publisher for the demo branch.
@@ -284,6 +284,22 @@ function requireDemoContext() {
   return { sha, appId: DEMO.amplifyAppId, branch: DEMO.amplifyBranch, region };
 }
 
+function requireProductionContext() {
+  const sha = process.env.GITHUB_SHA ?? "";
+  if (!isExactCommit(sha, sha)) {
+    throw new Error("GITHUB_SHA must be the full 40-character commit id.");
+  }
+  if (process.env.AMPLIFY_APP_ID !== PRODUCTION.amplifyAppId) {
+    throw new Error("Amplify app id must stay the existing app.");
+  }
+  if (process.env.AMPLIFY_BRANCH !== PRODUCTION.amplifyBranch) {
+    throw new Error("Production Amplify branch must stay main.");
+  }
+  const region = process.env.AWS_REGION || AWS_REGION;
+  if (region !== AWS_REGION) throw new Error("Amplify region must stay eu-west-2.");
+  return { sha, appId: PRODUCTION.amplifyAppId, branch: PRODUCTION.amplifyBranch, region };
+}
+
 function listJobs(appId, branch, region) {
   const jobs = [];
   let token = "";
@@ -384,7 +400,9 @@ function startRelease(appId, branch, region, sha) {
     "--commit-id",
     sha,
     "--job-reason",
-    "GitHub Actions demo deployment",
+    branch === PRODUCTION.amplifyBranch
+      ? "GitHub Actions production deployment"
+      : "GitHub Actions demo deployment",
     "--region",
     region,
     "--output",
@@ -402,8 +420,8 @@ function fail(message) {
   process.exit(1);
 }
 
-async function disableAutoBuildPhase() {
-  const { sha, appId, branch, region } = requireDemoContext();
+async function disableAutoBuildPhaseFor(context, label) {
+  const { sha, appId, branch, region } = context;
   for (let poll = 0; poll < MAX_POLLS; poll += 1) {
     const jobs = listJobs(appId, branch, region);
     const current = getBranch(appId, branch, region);
@@ -417,7 +435,7 @@ async function disableAutoBuildPhase() {
     if (plan.action === "disable") {
       const updated = disableAutoBuild(appId, branch, region);
       if (updated.branchName !== branch || updated.enableAutoBuild !== false) {
-        fail("Amplify did not confirm that demo auto-build is disabled.");
+        fail(`Amplify did not confirm that ${label} auto-build is disabled.`);
       }
     }
     const fresh = getBranch(appId, branch, region);
@@ -426,20 +444,28 @@ async function disableAutoBuildPhase() {
     const after = planAutoBuildChange(fresh, listJobs(appId, branch, region), sha);
     if (after.action === "wait") {
       fail(
-        "An older Amplify build is still running. Demo auto-build is disabled and no release was started.",
+        `An older Amplify build is still running. ${label} auto-build is disabled and no release was started.`,
       );
     }
     if (after.action !== "already-disabled") {
       fail(after.reason || "Amplify auto-build did not stay disabled.");
     }
-    console.log("Amplify auto-build is disabled on the demo branch.");
+    console.log(`Amplify auto-build is disabled on the ${label} branch.`);
     return;
   }
-  fail("Timed out before demo auto-build could be disabled. No release was started.");
+  fail(`Timed out before ${label} auto-build could be disabled. No release was started.`);
 }
 
-async function releasePhase() {
-  const { sha, appId, branch, region } = requireDemoContext();
+async function disableAutoBuildPhase() {
+  return disableAutoBuildPhaseFor(requireDemoContext(), "demo");
+}
+
+async function disableProductionAutoBuildPhase() {
+  return disableAutoBuildPhaseFor(requireProductionContext(), "production");
+}
+
+async function releasePhaseFor(context) {
+  const { sha, appId, branch, region } = context;
   const initial = verifyAutoBuildDisabled(getBranch(appId, branch, region));
   if (!initial.ok) fail(`${initial.reason} Refusing to start a release.`);
   let trackedId = "";
@@ -503,17 +529,28 @@ async function releasePhase() {
   fail("Timed out before this commit was the latest Amplify deployment.");
 }
 
+async function releasePhase() {
+  return releasePhaseFor(requireDemoContext());
+}
+
+async function releaseProductionPhase() {
+  return releasePhaseFor(requireProductionContext());
+}
+
 const invokedDirectly = process.argv[1]?.endsWith("amplify-demo-release.mjs");
 if (invokedDirectly) {
   const command = process.argv[2];
-  const run =
-    command === "disable-auto-build"
-      ? disableAutoBuildPhase
-      : command === "release"
-        ? releasePhase
-        : null;
+  const commands = {
+    "disable-auto-build": disableAutoBuildPhase,
+    release: releasePhase,
+    "production-disable-auto-build": disableProductionAutoBuildPhase,
+    "production-release": releaseProductionPhase,
+  };
+  const run = commands[command] ?? null;
   if (!run) {
-    console.error("Usage: node scripts/amplify-demo-release.mjs disable-auto-build|release");
+    console.error(
+      "Usage: node scripts/amplify-demo-release.mjs disable-auto-build|release|production-disable-auto-build|production-release",
+    );
     process.exit(1);
   }
   run().catch((error) => {

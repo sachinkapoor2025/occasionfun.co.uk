@@ -1,0 +1,84 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyRoleCreationExceptExistingDemoAndReport",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole"
+      ],
+      "NotResource": [
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-admin-authorizer",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-admin-api",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-ingest",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-measure",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-report",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-mail",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-send",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-schedule",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-marketing-unsubscribe",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-chat-idle",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-chat-dispatch",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-chat-email",
+        "arn:aws:iam::796174527529:role/occasionfun-co-uk-demo-analytics-activity"
+      ]
+    },
+    {
+      "Sid": "DenyFunctionCreationExceptExistingDemoAndReport",
+      "Effect": "Deny",
+      "Action": [
+        "lambda:CreateFunction",
+        "lambda:DeleteFunction"
+      ],
+      "NotResource": [
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-authorizer",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-admin-api",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-ingest",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-measure",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-report",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-mail",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-send",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-schedule",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-marketing-unsubscribe",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-chat-idle",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-chat-dispatch",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-chat-email",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-demo-analytics-activity"
+      ]
+    },
+    {
+      "Sid": "DenyLogGroupCreationExceptExistingDemoAndReport",
+      "Effect": "Deny",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:DeleteLogGroup"
+      ],
+      "NotResource": [
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-admin-authorizer",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-admin-api",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-ingest",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-measure",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-measure:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-report",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-report:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-mail",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-send",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-schedule",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-mail:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-send:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-schedule:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-chat-idle",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-chat-idle:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-chat-dispatch",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-chat-dispatch:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-chat-email",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-chat-email:log-stream:",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-activity",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-analytics-activity:log-stream:"
+      ]
+    }
+  ]
+}

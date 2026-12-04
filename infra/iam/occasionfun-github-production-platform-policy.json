@@ -1,0 +1,60 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CreatePlatformChangeSetWithExecutionRole",
+      "Effect": "Allow",
+      "Action": "cloudformation:CreateChangeSet",
+      "Resource": "arn:aws:cloudformation:eu-west-2:796174527529:stack/occasionfun-co-uk-prod-platform/*",
+      "Condition": {
+        "StringEquals": {
+          "cloudformation:RoleArn": "arn:aws:iam::796174527529:role/occasionfun-cloudformation-production-platform"
+        }
+      }
+    },
+    {
+      "Sid": "ManagePlatformChangeSets",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DescribeChangeSet",
+        "cloudformation:ExecuteChangeSet",
+        "cloudformation:DeleteChangeSet",
+        "cloudformation:DescribeStacks",
+        "cloudformation:GetTemplateSummary"
+      ],
+      "Resource": "arn:aws:cloudformation:eu-west-2:796174527529:stack/occasionfun-co-uk-prod-platform/*"
+    },
+    {
+      "Sid": "SetPlatformStackPolicy",
+      "Effect": "Allow",
+      "Action": "cloudformation:SetStackPolicy",
+      "Resource": "arn:aws:cloudformation:eu-west-2:796174527529:stack/occasionfun-co-uk-prod-platform/*"
+    },
+    {
+      "Sid": "PassPlatformCloudFormationRole",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::796174527529:role/occasionfun-cloudformation-production-platform",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "cloudformation.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "DenyPlatformStackExceptDeploymentActions",
+      "Effect": "Deny",
+      "NotAction": [
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackResource",
+        "cloudformation:CreateChangeSet",
+        "cloudformation:DescribeChangeSet",
+        "cloudformation:ExecuteChangeSet",
+        "cloudformation:DeleteChangeSet",
+        "cloudformation:GetTemplateSummary",
+        "cloudformation:SetStackPolicy"
+      ],
+      "Resource": "arn:aws:cloudformation:eu-west-2:796174527529:stack/occasionfun-co-uk-prod-platform/*"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { PolicyDocument } from "@/content/policies";
+import { TrackedTextLink } from "./TrackedLink";
 
 const statusLabel: Record<PolicyDocument["status"], string> = {
   published: "Draft",
@@ -42,12 +43,13 @@ export function DocumentList({ documents }: { documents: PolicyDocument[] }) {
               </Link>
             ) : null}
             {doc.status === "available-on-request" ? (
-              <Link
+              <TrackedTextLink
                 href="/contact?enquiryType=Public-sector%20procurement"
                 className="text-sm font-semibold text-navy-900 hover:text-accent"
+                action="service_cta"
               >
                 Request via contact
-              </Link>
+              </TrackedTextLink>
             ) : null}
           </div>
         </li>

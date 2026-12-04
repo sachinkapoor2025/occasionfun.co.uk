@@ -57,6 +57,14 @@ export default function AboutPage() {
         </ul>
         <p className="mt-8 max-w-3xl text-sm leading-relaxed text-slate-600">
           <Link
+            href="/team"
+            className="font-semibold text-accent hover:text-accent-hover"
+          >
+            The team
+          </Link>{" "}
+          introduces the people who work on development, quality, marketing and
+          website management.{" "}
+          <Link
             href="/services"
             className="font-semibold text-accent hover:text-accent-hover"
           >

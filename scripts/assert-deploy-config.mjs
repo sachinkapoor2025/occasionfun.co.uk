@@ -3,6 +3,8 @@ import {
   AWS_ACCOUNT_ID,
   AWS_REGION,
   DEMO,
+  PLATFORM,
+  PRODUCTION,
   SMTP_SECRET_ARN,
   originsValue,
   targetFor,
@@ -30,11 +32,46 @@ export function parseFlatYaml(text) {
   return values;
 }
 
+function assertPlatformConfig(input) {
+  const errors = [];
+  if (input.accountId !== AWS_ACCOUNT_ID) errors.push("AWS account does not match the OccasionFun account.");
+  if (input.region !== AWS_REGION) errors.push("AWS region must be eu-west-2.");
+  if (input.stackName !== PLATFORM.stackName) errors.push("Stack name does not match the production platform.");
+  if (input.allowCreate !== true) errors.push("Platform stack may be created once.");
+  if (input.parameters.Environment !== PLATFORM.parameterEnvironment) {
+    errors.push("Platform Environment parameter must be prod.");
+  }
+  if (input.parameters.SmtpSecretArn !== SMTP_SECRET_ARN) {
+    errors.push("SMTP parameter must be the existing shared secret. This deployment does not create or replace it.");
+  }
+  if (input.parameters.LeadsTableName !== PLATFORM.table) {
+    errors.push("Platform must use the existing production leads table name.");
+  }
+  if (input.parameters.LeadsTableArn !== PLATFORM.tableArn) {
+    errors.push("Platform must use the existing production leads table ARN.");
+  }
+  if (input.expectedTable !== PLATFORM.table) {
+    errors.push("Platform expected table must stay the existing production leads table.");
+  }
+  if (input.expectedContactFunction !== PRODUCTION.contactFunction || input.expectedRetryFunction !== PRODUCTION.retryFunction) {
+    errors.push("Platform deployment must not rename the contact functions.");
+  }
+  if (input.parameters.AdminDeploymentPhase || input.parameters.AnalyticsDeployment) {
+    errors.push("Platform parameters must not select a demo deployment phase.");
+  }
+  const blob = JSON.stringify(input.parameters);
+  for (const token of ["0e6zpkvbkj", "0yjlr5feea", "aemswyltyc", "ccye2r23v3", "eu-west-2_Pw5MnHIuu", "occasionfun-co-uk-demo-"]) {
+    if (blob.includes(token)) errors.push("Platform parameters contain a demo resource.");
+  }
+  return errors;
+}
+
 export function assertDeployConfig(input) {
+  if (input.environment === "platform") return assertPlatformConfig(input);
   const errors = [];
   const target = targetFor(input.environment);
   if (!target) {
-    errors.push("Environment must be demo or prod.");
+    errors.push("Environment must be demo, prod, or platform.");
     return errors;
   }
   if (input.accountId !== AWS_ACCOUNT_ID) {
@@ -74,6 +111,20 @@ export function assertDeployConfig(input) {
   if (input.parameters.AllowedOrigins?.includes("*")) {
     errors.push("Wildcard origins are not allowed.");
   }
+  const adminPhase = input.parameters.AdminDeploymentPhase;
+  if (input.environment === "demo" && adminPhase !== "api") {
+    errors.push("Demo deployments must set AdminDeploymentPhase to api.");
+  }
+  if (input.environment === "prod" && adminPhase) {
+    errors.push("Production parameters must not select an admin deployment phase.");
+  }
+  const analyticsDeployment = input.parameters.AnalyticsDeployment;
+  if (input.environment === "demo" && analyticsDeployment !== "enabled") {
+    errors.push("Demo deployments must set AnalyticsDeployment to enabled.");
+  }
+  if (input.environment === "prod" && analyticsDeployment) {
+    errors.push("Production parameters must not set AnalyticsDeployment.");
+  }
   if (input.environment === "demo") {
     if (input.expectedApiId !== DEMO.apiId) errors.push("Demo API id must stay 0e6zpkvbkj.");
     if (input.expectedEndpoint !== DEMO.endpoint) {
@@ -81,6 +132,10 @@ export function assertDeployConfig(input) {
     }
   }
   if (input.environment === "prod") {
+    if (input.expectedApiId !== PRODUCTION.apiId) errors.push("Production API id must stay k20xd6a2pd.");
+    if (input.expectedEndpoint !== PRODUCTION.endpoint) {
+      errors.push("Production API endpoint must stay the existing production endpoint.");
+    }
     if (input.stackName === DEMO.stackName) errors.push("Production must not update the demo stack.");
     if (input.expectedTable === DEMO.table) errors.push("Production must not use the demo DynamoDB table.");
     if ((input.expectedEndpoint ?? "").includes(DEMO.apiId)) {

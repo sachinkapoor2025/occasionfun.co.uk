@@ -21,6 +21,14 @@ node_modules/
 # production
 /build
 /dist
+infra/contact-api/admin-dist/
+infra/contact-api/analytics-dist/
+infra/contact-api/analytics-measure-dist/
+infra/contact-api/analytics-report-dist/
+infra/contact-api/analytics-activity-dist/
+infra/analytics/dist/
+*.mmdb
+GeoLite2-Country*
 .aws-sam/
 
 # misc

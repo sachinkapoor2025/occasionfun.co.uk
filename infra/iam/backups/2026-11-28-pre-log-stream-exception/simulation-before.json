@@ -1,0 +1,894 @@
+[
+  {
+    "EvalActionName": "logs:CreateLogGroup",
+    "EvalResourceName": "arn:aws:logs:${Region}:${Account}:.+",
+    "EvalDecision": "explicitDeny",
+    "MatchedStatements": [
+      {
+        "SourcePolicyId": "OccasionFunDemoMarketingPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 67,
+          "Column": 6
+        },
+        "EndPosition": {
+          "Line": 80,
+          "Column": 6
+        }
+      },
+      {
+        "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 1,
+          "Column": 3669
+        },
+        "EndPosition": {
+          "Line": 1,
+          "Column": 4268
+        }
+      },
+      {
+        "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 41,
+          "Column": 6
+        },
+        "EndPosition": {
+          "Line": 62,
+          "Column": 6
+        }
+      },
+      {
+        "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 139,
+          "Column": 6
+        },
+        "EndPosition": {
+          "Line": 156,
+          "Column": 6
+        }
+      }
+    ],
+    "MissingContextValues": [],
+    "EvalDecisionDetails": {},
+    "ResourceSpecificResults": [
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-mail",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 67,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 80,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-mail:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-send",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 139,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 156,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-send:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-schedule",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 139,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 156,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-schedule:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 139,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 156,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-contact",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 1,
+              "Column": 3669
+            },
+            "EndPosition": {
+              "Line": 1,
+              "Column": 4268
+            }
+          },
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-contact:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 1,
+              "Column": 3669
+            },
+            "EndPosition": {
+              "Line": 1,
+              "Column": 4268
+            }
+          },
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-contact-retry",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-contact-retry:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-unrelated-log",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "EvalActionName": "logs:DeleteLogGroup",
+    "EvalResourceName": "arn:aws:logs:${Region}:${Account}:.+",
+    "EvalDecision": "explicitDeny",
+    "MatchedStatements": [
+      {
+        "SourcePolicyId": "OccasionFunDemoMarketingPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 67,
+          "Column": 6
+        },
+        "EndPosition": {
+          "Line": 80,
+          "Column": 6
+        }
+      },
+      {
+        "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 1,
+          "Column": 3669
+        },
+        "EndPosition": {
+          "Line": 1,
+          "Column": 4268
+        }
+      },
+      {
+        "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 41,
+          "Column": 6
+        },
+        "EndPosition": {
+          "Line": 62,
+          "Column": 6
+        }
+      },
+      {
+        "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 139,
+          "Column": 6
+        },
+        "EndPosition": {
+          "Line": 156,
+          "Column": 6
+        }
+      }
+    ],
+    "MissingContextValues": [],
+    "EvalDecisionDetails": {},
+    "ResourceSpecificResults": [
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-mail",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 67,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 80,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-mail:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-send",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 139,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 156,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-send:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-schedule",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 139,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 156,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-schedule:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 139,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 156,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-contact",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 1,
+              "Column": 3669
+            },
+            "EndPosition": {
+              "Line": 1,
+              "Column": 4268
+            }
+          },
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-contact:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 1,
+              "Column": 3669
+            },
+            "EndPosition": {
+              "Line": 1,
+              "Column": 4268
+            }
+          },
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-contact-retry",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-contact-retry:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-unrelated-log",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoAnalyticsReportDeployPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 41,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 62,
+              "Column": 6
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "EvalActionName": "logs:PutRetentionPolicy",
+    "EvalResourceName": "arn:aws:logs:${Region}:${Account}:.+",
+    "EvalDecision": "explicitDeny",
+    "MatchedStatements": [
+      {
+        "SourcePolicyId": "OccasionFunDemoMarketingPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 67,
+          "Column": 6
+        },
+        "EndPosition": {
+          "Line": 80,
+          "Column": 6
+        }
+      },
+      {
+        "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 1,
+          "Column": 3669
+        },
+        "EndPosition": {
+          "Line": 1,
+          "Column": 4268
+        }
+      },
+      {
+        "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 139,
+          "Column": 6
+        },
+        "EndPosition": {
+          "Line": 156,
+          "Column": 6
+        }
+      },
+      {
+        "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+        "SourcePolicyType": "IAM Policy",
+        "StartPosition": {
+          "Line": 1,
+          "Column": 2428
+        },
+        "EndPosition": {
+          "Line": 1,
+          "Column": 2903
+        }
+      }
+    ],
+    "MissingContextValues": [
+      "aws:RequestedRegion",
+      "iam:PolicyARN",
+      "lambda:FunctionArn",
+      "iam:PassedToService"
+    ],
+    "EvalDecisionDetails": {},
+    "ResourceSpecificResults": [
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-mail",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 67,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 80,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-mail:log-stream:",
+        "EvalResourceDecision": "implicitDeny",
+        "MissingContextValues": [
+          "aws:RequestedRegion",
+          "iam:PolicyARN",
+          "lambda:FunctionArn",
+          "iam:PassedToService"
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-send",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 139,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 156,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-send:log-stream:",
+        "EvalResourceDecision": "implicitDeny",
+        "MissingContextValues": [
+          "aws:RequestedRegion",
+          "iam:PolicyARN",
+          "lambda:FunctionArn",
+          "iam:PassedToService"
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-schedule",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 139,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 156,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-schedule:log-stream:",
+        "EvalResourceDecision": "implicitDeny",
+        "MissingContextValues": [
+          "aws:RequestedRegion",
+          "iam:PolicyARN",
+          "lambda:FunctionArn",
+          "iam:PassedToService"
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "OccasionFunDemoMarketingCampaignsPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 139,
+              "Column": 6
+            },
+            "EndPosition": {
+              "Line": 156,
+              "Column": 6
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe:log-stream:",
+        "EvalResourceDecision": "implicitDeny",
+        "MissingContextValues": [
+          "aws:RequestedRegion",
+          "iam:PolicyARN",
+          "lambda:FunctionArn",
+          "iam:PassedToService"
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-contact",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 1,
+              "Column": 3669
+            },
+            "EndPosition": {
+              "Line": 1,
+              "Column": 4268
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-contact:log-stream:",
+        "EvalResourceDecision": "explicitDeny",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 1,
+              "Column": 3669
+            },
+            "EndPosition": {
+              "Line": 1,
+              "Column": 4268
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-contact-retry",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 1,
+              "Column": 2428
+            },
+            "EndPosition": {
+              "Line": 1,
+              "Column": 2903
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-contact-retry:log-stream:",
+        "EvalResourceDecision": "allowed",
+        "MatchedStatements": [
+          {
+            "SourcePolicyId": "role_occasionfun-cloudformation-demo_OccasionFunCloudFormationDemoExecutionPolicy",
+            "SourcePolicyType": "IAM Policy",
+            "StartPosition": {
+              "Line": 1,
+              "Column": 2428
+            },
+            "EndPosition": {
+              "Line": 1,
+              "Column": 2903
+            }
+          }
+        ]
+      },
+      {
+        "EvalResourceName": "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-unrelated-log",
+        "EvalResourceDecision": "implicitDeny",
+        "MissingContextValues": [
+          "aws:RequestedRegion",
+          "iam:PolicyARN",
+          "lambda:FunctionArn",
+          "iam:PassedToService"
+        ]
+      }
+    ]
+  }
+]

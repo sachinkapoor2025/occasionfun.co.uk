@@ -1,0 +1,86 @@
+[
+  {
+    "PolicyName": "OccasionFunGitHubDemoDeploymentPolicy",
+    "PolicyId": "ANPA3SX5TFQU2VLO6V3WZ",
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunGitHubDemoDeploymentPolicy",
+    "Path": "/",
+    "DefaultVersionId": "v3",
+    "AttachmentCount": 1,
+    "PermissionsBoundaryUsageCount": 0,
+    "IsAttachable": true,
+    "CreateDate": "2026-11-11T10:20:41+00:00",
+    "UpdateDate": "2026-11-11T14:51:22+00:00"
+  },
+  {
+    "PolicyName": "OccasionFunDemoApiGatewayTaggingPolicy",
+    "PolicyId": "ANPA3SX5TFQU4HAFDTWGG",
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunDemoApiGatewayTaggingPolicy",
+    "Path": "/",
+    "DefaultVersionId": "v1",
+    "AttachmentCount": 1,
+    "PermissionsBoundaryUsageCount": 0,
+    "IsAttachable": true,
+    "CreateDate": "2026-11-21T14:22:51+00:00",
+    "UpdateDate": "2026-11-21T14:22:51+00:00"
+  },
+  {
+    "PolicyName": "OccasionFunDemoAnalyticsTablesPolicy",
+    "PolicyId": "ANPA3SX5TFQU4HOEW6NLQ",
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunDemoAnalyticsTablesPolicy",
+    "Path": "/",
+    "DefaultVersionId": "v2",
+    "AttachmentCount": 1,
+    "PermissionsBoundaryUsageCount": 0,
+    "IsAttachable": true,
+    "CreateDate": "2026-11-25T06:49:03+00:00",
+    "UpdateDate": "2026-11-25T12:49:00+00:00"
+  },
+  {
+    "PolicyName": "OccasionFunDemoApiGatewayImportPolicy",
+    "PolicyId": "ANPA3SX5TFQU4MIDU6OJM",
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunDemoApiGatewayImportPolicy",
+    "Path": "/",
+    "DefaultVersionId": "v1",
+    "AttachmentCount": 1,
+    "PermissionsBoundaryUsageCount": 0,
+    "IsAttachable": true,
+    "CreateDate": "2026-11-21T15:04:45+00:00",
+    "UpdateDate": "2026-11-21T15:04:45+00:00"
+  },
+  {
+    "PolicyName": "OccasionFunDemoMarketingPolicy",
+    "PolicyId": "ANPA3SX5TFQU7JYNHE6G7",
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunDemoMarketingPolicy",
+    "Path": "/",
+    "DefaultVersionId": "v1",
+    "AttachmentCount": 1,
+    "PermissionsBoundaryUsageCount": 0,
+    "IsAttachable": true,
+    "CreateDate": "2026-11-28T10:11:35+00:00",
+    "UpdateDate": "2026-11-28T10:11:35+00:00"
+  },
+  {
+    "PolicyName": "OccasionFunDemoAnalyticsReportDeployPolicy",
+    "PolicyId": "ANPA3SX5TFQUYEYZUDECU",
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunDemoAnalyticsReportDeployPolicy",
+    "Path": "/",
+    "DefaultVersionId": "v1",
+    "AttachmentCount": 1,
+    "PermissionsBoundaryUsageCount": 0,
+    "IsAttachable": true,
+    "CreateDate": "2026-11-27T08:38:07+00:00",
+    "UpdateDate": "2026-11-27T08:38:07+00:00"
+  },
+  {
+    "PolicyName": "OccasionFunDemoApiGatewayStageTaggingPolicy",
+    "PolicyId": "ANPA3SX5TFQUZD6A2VCWQ",
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunDemoApiGatewayStageTaggingPolicy",
+    "Path": "/",
+    "DefaultVersionId": "v1",
+    "AttachmentCount": 1,
+    "PermissionsBoundaryUsageCount": 0,
+    "IsAttachable": true,
+    "CreateDate": "2026-11-22T06:53:40+00:00",
+    "UpdateDate": "2026-11-22T06:53:40+00:00"
+  }
+]

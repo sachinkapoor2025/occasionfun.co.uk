@@ -11,12 +11,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const staticRoutes = [
     "/",
     "/about/",
+    "/team/",
     "/services/",
     "/our-work/",
     "/public-sector/",
     "/technology-partner/",
     "/how-we-work/",
     "/trust/",
+    "/policies/",
     "/contact/",
   ];
 

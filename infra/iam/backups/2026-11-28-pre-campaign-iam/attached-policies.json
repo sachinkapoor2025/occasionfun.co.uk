@@ -1,0 +1,28 @@
+{
+  "AttachedPolicies": [
+    {
+      "PolicyName": "OccasionFunDemoApiGatewayTaggingPolicy",
+      "PolicyArn": "arn:aws:iam::796174527529:policy/OccasionFunDemoApiGatewayTaggingPolicy"
+    },
+    {
+      "PolicyName": "OccasionFunDemoAnalyticsReportDeployPolicy",
+      "PolicyArn": "arn:aws:iam::796174527529:policy/OccasionFunDemoAnalyticsReportDeployPolicy"
+    },
+    {
+      "PolicyName": "OccasionFunDemoApiGatewayImportPolicy",
+      "PolicyArn": "arn:aws:iam::796174527529:policy/OccasionFunDemoApiGatewayImportPolicy"
+    },
+    {
+      "PolicyName": "OccasionFunDemoAnalyticsTablesPolicy",
+      "PolicyArn": "arn:aws:iam::796174527529:policy/OccasionFunDemoAnalyticsTablesPolicy"
+    },
+    {
+      "PolicyName": "OccasionFunDemoApiGatewayStageTaggingPolicy",
+      "PolicyArn": "arn:aws:iam::796174527529:policy/OccasionFunDemoApiGatewayStageTaggingPolicy"
+    },
+    {
+      "PolicyName": "OccasionFunDemoMarketingPolicy",
+      "PolicyArn": "arn:aws:iam::796174527529:policy/OccasionFunDemoMarketingPolicy"
+    }
+  ]
+}

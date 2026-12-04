@@ -161,6 +161,77 @@
   }
 }
 
+.team-profile-card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  border: 1px solid var(--slate-200);
+  background: var(--white);
+  padding: 1rem;
+  text-align: left;
+}
+
+.team-profile-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    180px circle at var(--spot-x, 50%) var(--spot-y, 28%),
+    rgba(15, 118, 110, 0.22),
+    transparent 70%
+  );
+}
+
+.team-profile-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.team-profile-card:focus-visible {
+  border-color: var(--accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .team-profile-card:hover {
+    border-color: var(--accent);
+    box-shadow:
+      0 0 0 1px rgba(15, 118, 110, 0.18),
+      0 18px 40px -24px rgba(15, 118, 110, 0.75);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .team-profile-card,
+  .team-profile-card::before {
+    transition:
+      transform 180ms ease,
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      opacity 180ms ease;
+  }
+
+  .team-profile-card:hover,
+  .team-profile-card:focus-visible {
+    transform: translateY(-3px);
+  }
+
+  .team-profile-card:hover::before,
+  .team-profile-card:focus-visible::before {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

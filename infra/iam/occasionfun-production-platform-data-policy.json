@@ -1,0 +1,113 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ManagePlatformTables",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:CreateTable",
+        "dynamodb:DeleteTable",
+        "dynamodb:DescribeTable",
+        "dynamodb:UpdateTable",
+        "dynamodb:UpdateTimeToLive",
+        "dynamodb:DescribeTimeToLive",
+        "dynamodb:UpdateContinuousBackups",
+        "dynamodb:DescribeContinuousBackups",
+        "dynamodb:TagResource",
+        "dynamodb:UntagResource",
+        "dynamodb:ListTagsOfResource"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-visitors",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-page-views",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-traffic-stats",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-marketing-settings",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-marketing-credentials",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-marketing-rate-limits",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-marketing-directory",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-marketing-campaigns",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-visitors/index/*",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-page-views/index/*",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-traffic-stats/index/*",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-marketing-settings/index/*",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-marketing-credentials/index/*",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-marketing-rate-limits/index/*",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-marketing-directory/index/*",
+        "arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-marketing-campaigns/index/*"
+      ]
+    },
+    {
+      "Sid": "ManagePlatformLogGroups",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:DeleteLogGroup",
+        "logs:DescribeLogGroups",
+        "logs:PutRetentionPolicy",
+        "logs:DeleteRetentionPolicy",
+        "logs:TagResource",
+        "logs:UntagResource",
+        "logs:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-chat-*",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-chat-*:*",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-admin-*",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-admin-*:*",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-analytics-*",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-analytics-*:*",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-marketing-*",
+        "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-marketing-*:*"
+      ]
+    },
+    {
+      "Sid": "ManagePlatformQueues",
+      "Effect": "Allow",
+      "Action": [
+        "sqs:CreateQueue",
+        "sqs:DeleteQueue",
+        "sqs:GetQueueAttributes",
+        "sqs:SetQueueAttributes",
+        "sqs:TagQueue",
+        "sqs:UntagQueue",
+        "sqs:ListQueueTags"
+      ],
+      "Resource": [
+        "arn:aws:sqs:eu-west-2:796174527529:occasionfun-co-uk-prod-chat-email",
+        "arn:aws:sqs:eu-west-2:796174527529:occasionfun-co-uk-prod-chat-email-dlq",
+        "arn:aws:sqs:eu-west-2:796174527529:occasionfun-co-uk-prod-marketing-send",
+        "arn:aws:sqs:eu-west-2:796174527529:occasionfun-co-uk-prod-marketing-send-dlq"
+      ]
+    },
+    {
+      "Sid": "ManagePlatformRules",
+      "Effect": "Allow",
+      "Action": [
+        "events:PutRule",
+        "events:DeleteRule",
+        "events:DescribeRule",
+        "events:PutTargets",
+        "events:RemoveTargets",
+        "events:ListTargetsByRule",
+        "events:TagResource",
+        "events:UntagResource",
+        "events:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-prod-chat-idle",
+        "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-prod-chat-dispatch",
+        "arn:aws:events:eu-west-2:796174527529:rule/occasionfun-co-uk-prod-marketing-schedule"
+      ]
+    },
+    {
+      "Sid": "ManagePlatformHttpApis",
+      "Effect": "Allow",
+      "Action": ["apigateway:GET", "apigateway:POST", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE", "apigateway:TagResource", "apigateway:UntagResource"],
+      "Resource": [
+        "arn:aws:apigateway:eu-west-2::/apis",
+        "arn:aws:apigateway:eu-west-2::/apis/*",
+        "arn:aws:apigateway:eu-west-2::/tags/*"
+      ]
+    }
+  ]
+}

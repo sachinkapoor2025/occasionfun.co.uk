@@ -38,11 +38,11 @@ Sequence:
 3. Require `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
 4. Configure those credentials for `eu-west-2` and require account `796174527529`.
 5. Check Amplify app `d2oib89bmco9su`, branch `demo`. If `enableAutoBuild` is already false, leave it unchanged. If it is true, list the visible jobs, wait until a running job belongs to another commit or has no full commit id, disable auto-build for that demo branch only, and read it back with `get-branch`. A job with a missing or short commit id is never treated as this commit. A failed verification stops the job before the backend and frontend run.
-6. Install SAM CLI and Node.js 24, then install frontend and contact API dependencies.
-7. Build the contact API and run `sam build`.
-8. Create a CloudFormation change set for `occasionfun-co-uk-contact` with `sam deploy --no-execute-changeset --role-arn arn:aws:iam::796174527529:role/occasionfun-cloudformation-demo`. The script adds that role on every demo run, including when the caller omits `--role-arn`. A different role ARN is rejected before AWS is called. The parameters are `Environment=demo`, the existing SMTP secret ARN, and the current demo origin list:
+6. Install SAM CLI and Node.js 24, then install frontend, contact API, and admin API dependencies.
+7. Build the contact bundle into `infra/contact-api/dist` and the admin bundle into `infra/admin/dist`. Copy the admin bundle to `infra/contact-api/admin-dist`. Render `template.demo.yaml` and run `sam build` on that file.
+8. Create a CloudFormation change set for `occasionfun-co-uk-contact` with `sam deploy --no-execute-changeset --role-arn arn:aws:iam::796174527529:role/occasionfun-cloudformation-demo`. The script adds that role on every demo run, including when the caller omits `--role-arn`. A different role ARN is rejected before AWS is called. The parameters are `Environment=demo`, `AdminDeploymentPhase=api`, the existing SMTP secret ARN, and the current demo origin list:
    `https://occasionfun.co.uk`, `https://www.occasionfun.co.uk`, `https://d2oib89bmco9su.amplifyapp.com`, `https://demo.d2oib89bmco9su.amplifyapp.com`.
-9. Write the aggregated change set, including later pages, to a `.json` file and pass that path to `scripts/assert-safe-change-set.mjs`. The checker reads that file. It stops when the file is missing, unreadable, invalid JSON, or has no `Changes` array. An empty `Changes` array is refused. The job deletes the change set and stops when any resource would be added, removed, replaced, or conditionally replaced. That includes `LeadsTable`, `ContactFunction`, `ContactRetryFunction`, `ContactHttpApi`, `ContactLogGroup`, and `ContactRetryLogGroup`.
+9. Write the aggregated change set, including later pages, to a `.json` file and pass that path to `scripts/assert-safe-change-set.mjs`. The checker reads that file. It stops when the file is missing, unreadable, invalid JSON, or has no `Changes` array. An empty `Changes` array is refused. The job deletes the change set and stops when a contact resource would be added, removed, replaced, or conditionally replaced, or when any other addition is not on the demo admin allowlist. Protected contact resources include `LeadsTable`, `ContactFunction`, `ContactRetryFunction`, `ContactHttpApi`, `ContactLogGroup`, and `ContactRetryLogGroup`. A Demo update may modify `MarketingMailInvokePermission` and `MarketingSchedulePermission` when the action is `Modify`, the type is `AWS::Lambda::Permission`, and CloudFormation reports `Replacement: Conditional`. That exception requires `environment` to be `demo`. It is refused when the same change set removes `MarketingMailFunction`, `AdminApiRole`, `MarketingScheduleFunction`, or `MarketingScheduleRule`, or reports `Replacement` `True` or `Conditional` for any of those four. Every other conditional replacement stays rejected, including production and every other Lambda permission. The deployment script still creates the change set with `--no-execute-changeset` and executes it only after that check.
 10. Execute the change set only after that check, then wait for the stack update. SAM's `No changes to deploy` message is the only successful path that skips execution.
 11. Require the existing physical names and the endpoint `https://0e6zpkvbkj.execute-api.eu-west-2.amazonaws.com/contact`.
 12. Build the frontend with that endpoint and `NEXT_PUBLIC_SITE_URL=https://demo.d2oib89bmco9su.amplifyapp.com`.
@@ -51,7 +51,95 @@ Sequence:
 
 The demo stack is not created when it is missing. The workflow does not create or update the SMTP secret. Lambda artifacts go to the SAM CLI managed bucket, and the job stops if that bucket is one of the website buckets.
 
-Every demo change set is created with execution role `arn:aws:iam::796174527529:role/occasionfun-cloudformation-demo`. This repository does not create that role. After CloudFormation associates it with `occasionfun-co-uk-contact`, later updates of that stack keep using it. Production passes `arn:aws:iam::796174527529:role/occasionfun-cloudformation-production` and rejects the demo role before AWS is called. The stack name, API `0e6zpkvbkj`, table `occasionfun-co-uk-leads`, endpoint, SMTP secret, and existing physical names stay the same. Additions, removals, and replacements are still rejected before the change set is executed.
+Every demo change set is created with execution role `arn:aws:iam::796174527529:role/occasionfun-cloudformation-demo`. This repository does not create that role. Its inline policy document is `infra/iam/occasionfun-cloudformation-demo-execution-policy.json`. Analytics table permissions are the separate customer-managed policy `infra/iam/occasionfun-cloudformation-demo-analytics-tables-policy.json`, intended for attachment to that same role. The deploy script does not apply or attach either policy. After CloudFormation associates the role with `occasionfun-co-uk-contact`, later updates of that stack keep using it. Production passes `arn:aws:iam::796174527529:role/occasionfun-cloudformation-production` and rejects the demo role before AWS is called. The stack name, API `0e6zpkvbkj`, table `occasionfun-co-uk-leads`, endpoint, SMTP secret, and existing physical names stay the same. Contact removals and replacements are still rejected before the change set is executed. An update may add only the explicit demo admin logical IDs.
+
+Every Demo deployment must pass `AdminDeploymentPhase=api` explicitly on stack `occasionfun-co-uk-contact`. The automated job does. `scripts/assert-deploy-config.mjs` rejects a missing phase, `none`, `identity`, and any other value before AWS is called. `api` keeps the existing pool, client, group, and admin API. Those resources are conditional. The pool, client, and group use `DeletionPolicy: Delete` and `UpdateReplacePolicy: Retain`, so a deployment that removed them would delete them. Do not pass these Demo parameters to `occasionfun-co-uk-prod-contact`. Production must not pass `AdminDeploymentPhase`.
+
+Write `demo-api-parameters.yaml` with the Demo parameters:
+
+```yaml
+Environment: demo
+SmtpSecretArn: arn:aws:secretsmanager:eu-west-2:796174527529:secret:occasionfun-co-uk/contact/smtp-32Px2G
+AllowedOrigins: "https://occasionfun.co.uk,https://www.occasionfun.co.uk,https://d2oib89bmco9su.amplifyapp.com,https://demo.d2oib89bmco9su.amplifyapp.com"
+AdminDeploymentPhase: api
+AnalyticsDeployment: enabled
+```
+
+Build before creating the change set:
+
+```bash
+npm run build --prefix infra/contact-api
+npm run build --prefix infra/admin
+node scripts/stage-admin-bundle.mjs
+node scripts/render-contact-template.mjs --environment demo --output infra/contact-api/template.demo.yaml
+sam build --template template.demo.yaml
+```
+
+Run the last command in `infra/contact-api`. The manual Demo command uses that parameter file, stack `occasionfun-co-uk-contact`, and role `occasionfun-cloudformation-demo`. The script selects that role for Demo and rejects a different role before AWS is called.
+
+```bash
+bash scripts/deploy-contact-stack.sh \
+  --environment demo \
+  --stack-name occasionfun-co-uk-contact \
+  --parameters-file demo-api-parameters.yaml \
+  --allow-create false \
+  --no-execute \
+  --expected-table occasionfun-co-uk-leads \
+  --expected-contact-function occasionfun-co-uk-contact \
+  --expected-retry-function occasionfun-co-uk-contact-retry \
+  --expected-contact-log-group /aws/lambda/occasionfun-co-uk-contact \
+  --expected-retry-log-group /aws/lambda/occasionfun-co-uk-contact-retry \
+  --expected-api-id 0e6zpkvbkj \
+  --expected-endpoint https://0e6zpkvbkj.execute-api.eu-west-2.amazonaws.com/contact
+```
+
+`--no-execute` creates the change set with `sam deploy --no-execute-changeset`, writes it for `scripts/assert-safe-change-set.mjs`, and stops when the check passes. It does not call `execute-change-set`. If the guard fails, the script deletes the unexecuted change set. `No changes to deploy` is the only successful result that leaves no change set. Do not execute a change set whose `AdminUserPool` replacement is `True` or `Conditional`; the guard rejects that change set. The automated Demo job does not pass `--no-execute`, so a change set that passes the guard is executed by that job.
+
+On Windows, PowerShell does not provide WSL `/bin/bash`. Use `scripts/deploy-contact-stack-windows.mjs` after the same build. It is a Node runner, so it does not need Bash or WSL. `--no-execute` is mandatory. The file contains `--no-execute-changeset` and has no `execute-change-set` call. It uses the AWS CLI credential chain and still requires account `796174527529` in `eu-west-2`. It does not read or set access keys. The Bash script remains the CI path, because that job injects static keys and executes a change set that has passed the guard. Pass the same arguments as the Bash command, plus `--expected-report-sha256` with the SHA-256 of `infra/contact-api/analytics-report-dist/report.js`. The parameter file must include `AnalyticsDeployment: enabled`. `--check-only` validates the arguments and the parameter file and does not call AWS. A safety-check failure still deletes the unexecuted change set.
+
+Executing a reviewed change set is a separate command. The command above does not run it:
+
+```bash
+aws cloudformation execute-change-set --change-set-name CHANGE_SET_ARN --region eu-west-2
+aws cloudformation wait stack-update-complete --stack-name occasionfun-co-uk-contact --region eu-west-2
+```
+
+The `occasionfun-cloudformation-demo` inline policy document is `infra/iam/occasionfun-cloudformation-demo-execution-policy.json`. The analytics table policy is `infra/iam/occasionfun-cloudformation-demo-analytics-tables-policy.json`. The chatbot deployment policy is `infra/iam/occasionfun-cloudformation-demo-chat-execution-policy.json`. The deploy script does not apply or attach any of these documents. Do not substitute `occasionfun-cloudformation-production`.
+
+Applying these documents is a separate manual step. Replace the existing inline policy `OccasionFunCloudFormationDemoExecutionPolicy`; do not add a second inline policy. Create the customer-managed policy `OccasionFunDemoAnalyticsTablesPolicy` and attach it to `occasionfun-cloudformation-demo`. Do not attach it to `occasionfun-cloudformation-production`.
+
+`infra/iam/occasionfun-cloudformation-demo-chat-execution-policy.json` is a customer-managed IAM policy, not an inline policy. Its policy name is `OccasionFunCloudFormationDemoChatExecutionPolicy`. It lets the Demo CloudFormation role create and manage only the chatbot email queue, the chatbot dead-letter queue, the two named chatbot EventBridge schedules, and the chat email event-source mapping. Attach it exclusively to `occasionfun-cloudformation-demo`. Do not attach it with `put-role-policy`. Do not add it as another inline policy. The role inline quota is 10,240 characters for all inline policies combined. This inline document is 10,195 characters and the chatbot document is 1,431 characters, so attaching both inline would be 11,626 characters and would be rejected.
+
+Replace the inline policy first. That replacement adds the `events:DeleteRule` exception for `occasionfun-co-uk-chat-idle` and `occasionfun-co-uk-chat-dispatch`. Create and attach the customer-managed chatbot policy only after that replacement. Until the inline policy is replaced, its existing deny still blocks `events:DeleteRule` on those two rules. Do not attach `OccasionFunCloudFormationDemoChatExecutionPolicy` to `occasionfun-cloudformation-production` or to any other role.
+
+`aws iam create-policy` returns the policy ARN. This repository does not record an ARN for the chatbot policy, because the policy has not been created. Pass the ARN from that response to `attach-role-policy`. Do not invent an ARN.
+
+```bash
+aws iam put-role-policy --role-name occasionfun-cloudformation-demo --policy-name OccasionFunCloudFormationDemoExecutionPolicy --policy-document file://infra/iam/occasionfun-cloudformation-demo-execution-policy.json
+aws iam create-policy --policy-name OccasionFunDemoAnalyticsTablesPolicy --policy-document file://infra/iam/occasionfun-cloudformation-demo-analytics-tables-policy.json
+aws iam attach-role-policy --role-name occasionfun-cloudformation-demo --policy-arn arn:aws:iam::796174527529:policy/OccasionFunDemoAnalyticsTablesPolicy
+aws iam create-policy --policy-name OccasionFunCloudFormationDemoChatExecutionPolicy --policy-document file://infra/iam/occasionfun-cloudformation-demo-chat-execution-policy.json
+aws iam attach-role-policy --role-name occasionfun-cloudformation-demo --policy-arn POLICY_ARN_RETURNED_BY_CREATE_POLICY
+```
+
+Do not run the analytics `create-policy` command again when `OccasionFunDemoAnalyticsTablesPolicy` already exists. The chatbot `create-policy` command is the new step.
+
+Verify the Demo role after those commands, and do not change the production role while checking it:
+
+- `aws iam list-role-policies --role-name occasionfun-cloudformation-demo` returns only `OccasionFunCloudFormationDemoExecutionPolicy`.
+- `aws iam get-role-policy --role-name occasionfun-cloudformation-demo --policy-name OccasionFunCloudFormationDemoExecutionPolicy` returns one inline document. Its whitespace-excluded size is 10,195 characters, within the 10,240-character role aggregate.
+- `aws iam list-attached-role-policies --role-name occasionfun-cloudformation-demo` includes `OccasionFunCloudFormationDemoChatExecutionPolicy`.
+- `aws iam get-policy` for the ARN returned by `create-policy` shows that customer-managed policy. Its whitespace-excluded size is 1,431 characters, within the 6,144-character managed-policy quota.
+- `aws iam list-attached-role-policies --role-name occasionfun-cloudformation-production` does not include `OccasionFunCloudFormationDemoChatExecutionPolicy`.
+- `aws iam get-role --role-name occasionfun-cloudformation-demo` still shows no permissions boundary.
+
+The inline document omits statement IDs so that it remains under the 10,240-character role inline quota. Statement IDs do not change authorization. Each customer-managed policy must stay within the 6,144-character managed-policy quota.
+
+The chatbot permissions added to the inline policy are limited to the three chatbot roles, functions, and log groups. `iam:PassRole` includes `occasionfun-co-uk-chat-idle`, `occasionfun-co-uk-chat-dispatch`, and `occasionfun-co-uk-chat-email` only when the role is passed to `lambda.amazonaws.com`. Those ARNs were added to the existing PassRole statement, which still lists the previously approved admin and analytics roles. Lambda lifecycle actions for the chatbot name only `occasionfun-co-uk-chat-idle`, `occasionfun-co-uk-chat-dispatch`, and `occasionfun-co-uk-chat-email`. Log-group actions name only `/aws/lambda/occasionfun-co-uk-chat-idle`, `/aws/lambda/occasionfun-co-uk-chat-dispatch`, and `/aws/lambda/occasionfun-co-uk-chat-email`, including their `:*` streams. The managed policy allows SQS actions only on `occasionfun-co-uk-chat-email` and `occasionfun-co-uk-chat-email-dlq`, and EventBridge actions only on rules `occasionfun-co-uk-chat-idle` and `occasionfun-co-uk-chat-dispatch`. No statement grants `iam:TagRole` for those chatbot roles. The template does not tag them. No chatbot statement names a production resource.
+
+`lambda:CreateEventSourceMapping` is allowed on resource `*` only when `lambda:FunctionArn` is `arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-chat-email`. Get, update, and delete stay on `arn:aws:lambda:eu-west-2:796174527529:event-source-mapping:*` with that same function condition. IAM does not authorize create against the event-source-mapping resource type.
+
+The inline policy denies `apigateway:DELETE` on `arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj` and on `arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj/*`. An HTTP API route ARN uses the generated route ID, not the route path: `arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj/routes/l2p9dfd` is `POST /contact`, and its integration is `arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj/integrations/zd8biu4`. API Gateway assigns a new route ID and integration ID only when it creates each chatbot route. `DeleteRoute` has no condition key for the route path. `DeleteIntegration` can see resource tags, but this role can already tag API Gateway resources, so a tag exception could be added to the contact route and is not a safe distinction. An allow on `routes/*` or `integrations/*` would also allow deletion of every other route and integration, including `POST /contact` unless a second deny listed that exact ID, and it would be wildcard deletion across those collections. The deny is unchanged. Contact route `l2p9dfd`, integration `zd8biu4`, the API itself, and its stages remain denied. A chatbot route cannot yet be named separately, so deletion of that future route remains denied as well. After a deploy has created the chatbot routes, a later reviewed change can name those exact route and integration ARNs. Until then, do not remove the `0e6zpkvbkj/*` deny, and do not delete `POST /contact` to unblock a rollback.
 
 ### Amplify auto-build
 
@@ -90,11 +178,13 @@ The production stack is `occasionfun-co-uk-prod-contact`. Its parameters are `En
 - `https://occasionfun.co.uk`
 - `https://www.occasionfun.co.uk`
 
-The production names are `occasionfun-co-uk-prod-contact`, `occasionfun-co-uk-prod-contact-retry`, and `occasionfun-co-uk-prod-leads`, with a new API Gateway and table. `template.yaml` keeps the existing demo names as literals, including `occasionfun-co-uk-contact-retry`. The validate job renders `template.demo.yaml` and `template.production.yaml` and uploads those files. The demo job downloads `template.demo.yaml` and does not render again. The production job downloads `template.production.yaml` and does not render again. Neither template uses a condition for a table name, log group name, or Lambda function name, and neither sets `SourceAccount`. The demo retry rule does not set `Name`, because the existing demo rule already has a generated name. Production rendering sets `Name` to `occasionfun-co-uk-prod-contact-retry`. CloudFormation otherwise shortens the generated rule name below `occasionfun-co-uk-prod-contact-`, which the production execution role is not allowed to describe.
+Do not pass `AdminDeploymentPhase`. `scripts/assert-deploy-config.mjs` rejects any value of that parameter for Production. Production rendering removes the Demo admin resources, and the production job exits if `AdminUserPool:` remains in the built template.
 
-Neither application stack declares `ContactRetryFunctionRetrySchedulePermission`. Demo keeps that statement in `occasionfun-co-uk-contact-retry-permission`, described by `infra/contact-api/demo-retry-permission.yaml`. Production keeps it in `occasionfun-co-uk-prod-contact-retry-permission`, described by `infra/contact-api/prod-retry-permission.yaml`. Both templates set `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`. CI validates both files and does not import or deploy them. The production import is complete. The demo import change set remains unexecuted. The change-set guard is the same for both application stacks. Afterward the endpoint must be a different `eu-west-2` API, not `0e6zpkvbkj`.
+The production names are `occasionfun-co-uk-prod-contact`, `occasionfun-co-uk-prod-contact-retry`, and `occasionfun-co-uk-prod-leads`, with the existing API `k20xd6a2pd` and the existing leads table `occasionfun-co-uk-prod-leads`. `template.yaml` keeps the existing demo names as literals, including `occasionfun-co-uk-contact-retry`. The validate job renders `template.demo.yaml` and `template.production.yaml` and uploads those files. The demo job downloads `template.demo.yaml` and does not render again. The production job downloads `template.production.yaml` and does not render again. Neither template uses a condition for a table name, log group name, or Lambda function name, and neither sets `SourceAccount`. The demo retry rule does not set `Name`, because the existing demo rule already has a generated name. Production rendering sets `Name` to `occasionfun-co-uk-prod-contact-retry`. CloudFormation otherwise shortens the generated rule name below `occasionfun-co-uk-prod-contact-`, which the production execution role is not allowed to describe.
 
-`describe-stacks` creates the production stack only when CloudFormation returns the ValidationError line `Stack with id occasionfun-co-uk-prod-contact does not exist` and the production workflow has already passed its environment and variable checks. Access denied, invalid credentials, network errors, throttling, and any other describe error stop the job. An existing stack is updated and is never deleted or recreated. Demo still refuses to create a missing stack.
+Neither application stack declares `ContactRetryFunctionRetrySchedulePermission`. Demo keeps that statement in `occasionfun-co-uk-contact-retry-permission`, described by `infra/contact-api/demo-retry-permission.yaml`. Production keeps it in `occasionfun-co-uk-prod-contact-retry-permission`, described by `infra/contact-api/prod-retry-permission.yaml`. Both templates set `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`. CI validates both files and does not import or deploy them. The production import is complete. The demo import change set remains unexecuted. The change-set guard is the same for both application stacks. The contact endpoint must stay `https://k20xd6a2pd.execute-api.eu-west-2.amazonaws.com/contact`.
+
+The production contact job passes `--allow-create false`. A missing `occasionfun-co-uk-prod-contact` stack stops the job and does not create a replacement. Before a change set is created, the job requires API `k20xd6a2pd`, that contact endpoint, table `occasionfun-co-uk-prod-leads`, and the existing contact and retry function names. The platform stack `occasionfun-co-uk-prod-platform` may still be created once. An existing contact stack is updated and is never deleted or recreated. Demo still refuses to create a missing stack. Access denied, invalid credentials, network errors, throttling, and any other describe error stop the job.
 
 ### Production frontend
 
@@ -118,6 +208,14 @@ Repository secrets, already expected:
 | --- | --- |
 | `AWS_ACCESS_KEY_ID` | Existing key for IAM user `occasionfun-github-deploy`. Used by `deploy-demo` and `deploy-production`. |
 | `AWS_SECRET_ACCESS_KEY` | Matching secret key. Used by both jobs. |
+
+The identity policy for that user is the customer-managed policy `OccasionFunGitHubDemoDeploymentPolicy`. Its source of truth is `infra/iam/occasionfun-github-demo-deployment-policy.json`. Workflows and deploy scripts do not create or update it. It allows `lambda:GetPolicy` only on `occasionfun-co-uk-chat-idle` and `occasionfun-co-uk-chat-dispatch`, and `events:DescribeRule` only on the rules with those names. It keeps the Demo Amplify allow for `branches/demo` and `branches/demo/jobs/*`.
+
+The production platform needs `OccasionFunGitHubProductionPlatformPolicy`, from `infra/iam/occasionfun-github-production-platform-policy.json`, on the same deployment user. Workflows and deploy scripts do not create or attach it. It allows change sets only on `occasionfun-co-uk-prod-platform` when the execution role is `occasionfun-cloudformation-production-platform`. It has no Amplify permissions. It does not grant `dynamodb:*`, `lambda:*`, `apigateway:*`, or `cognito-idp:*`.
+
+Production Amplify publishing uses the same `occasionfun-github-deploy` credentials. `OccasionFunGitHubAmplifyBranchPolicy`, from `infra/iam/occasionfun-github-amplify-branch-policy.json`, allows `GetBranch`, `UpdateBranch`, `ListJobs`, `GetJob`, and `StartJob` on `branches/main` and `branches/main/jobs/*`. It denies `UpdateBranch` and `StartJob` outside `demo`, `demo/*`, `main`, and `main/jobs/*`, and denies `CreateBranch`, `DeleteBranch`, `CreateApp`, and `DeleteApp` outside `demo` and `demo/*`. The hold and publish jobs use `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+
+That execution role is not created by the workflow. Attach both `infra/iam/occasionfun-production-platform-execution-policy.json` and `infra/iam/occasionfun-production-platform-data-policy.json` to it. The data policy covers the new tables, queues, log groups, rules, and HTTP APIs. It does not include `occasionfun-co-uk-prod-leads`.
 
 The workflows do not print those values. Do not create an OIDC role for this path.
 
@@ -143,12 +241,13 @@ Region for every AWS step: `eu-west-2`.
 | Template | `template.demo.yaml` | `template.production.yaml` |
 | Stack | `occasionfun-co-uk-contact` | `occasionfun-co-uk-prod-contact` |
 | CloudFormation role | `occasionfun-cloudformation-demo` | `occasionfun-cloudformation-production` |
-| API | `0e6zpkvbkj` | A new API created by the production stack |
+| API | `0e6zpkvbkj` | `k20xd6a2pd` |
 | Contact Lambda | `occasionfun-co-uk-contact` | `occasionfun-co-uk-prod-contact` |
 | Retry Lambda | `occasionfun-co-uk-contact-retry` | `occasionfun-co-uk-prod-contact-retry` |
 | DynamoDB | `occasionfun-co-uk-leads` | `occasionfun-co-uk-prod-leads` |
 | SMTP secret | `occasionfun-co-uk/contact/smtp` | The same secret |
 | Subject prefix | `[DEMO]` | `[PROD]` |
+| Admin deployment phase | `api`, required | Must not be passed |
 | Website | `https://demo.d2oib89bmco9su.amplifyapp.com` | `https://occasionfun.co.uk` after DNS is approved |
 
 ## Smoke tests
@@ -162,6 +261,8 @@ Locally, the same script calls the live demo site:
 ```bash
 node scripts/smoke-demo.mjs
 ```
+
+`production-smoke` runs after a successful production publish. It checks the public site, an empty contact POST, an empty chat start, and an empty chat completion. Those calls must be rejected and must not save a lead, open a conversation, or send mail. Unauthenticated admin, marketing settings, and marketing workspace requests must return HTTP 401. An invalid analytics body must be rejected, and country measurement must answer that it is disabled. A GET of an unused unsubscribe token must return the invalid-link page. The job has no Cognito token, so an authenticated non-admin HTTP 403 check stays manual. It does not send marketing email.
 
 The safety rules themselves are covered by `npm test` without calling AWS.
 

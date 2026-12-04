@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { trackAnalyticsAction } from "@/lib/analytics/actions";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { enquiryTypes, type EnquiryType } from "@/config/company";
@@ -52,6 +53,7 @@ export function ContactForm() {
   const searchParams = useSearchParams();
   const presetEnquiry = searchParams.get("enquiryType");
   const statusRef = useRef<HTMLDivElement>(null);
+  const formStarted = useRef(false);
 
   const startingState = useMemo<FormState>(() => {
     if (
@@ -70,6 +72,10 @@ export function ContactForm() {
   const [suppressLive, setSuppressLive] = useState(false);
 
   useEffect(() => {
+    trackAnalyticsAction("contact_form_opened");
+  }, []);
+
+  useEffect(() => {
     if (!suppressLive) return;
     if (status === "idle" || status === "submitting") return;
     statusRef.current?.focus();
@@ -78,6 +84,10 @@ export function ContactForm() {
   }, [suppressLive, status]);
 
   function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
+    if (!formStarted.current && key !== "companyWebsite") {
+      formStarted.current = true;
+      trackAnalyticsAction("contact_form_started");
+    }
     setForm((current) => ({ ...current, [key]: value }));
   }
 
@@ -97,6 +107,7 @@ export function ContactForm() {
     const parsed = contactFormSchema.safeParse(form);
     if (!parsed.success) {
       setErrors(formatZodErrors(parsed.error));
+      trackAnalyticsAction("contact_form_invalid");
       reportStatus("error", "Please correct the highlighted fields.");
       return;
     }
@@ -131,6 +142,7 @@ export function ContactForm() {
         errors?: ContactFormErrors;
       };
       const saved = payload.saved === true;
+      if (saved) trackAnalyticsAction("contact_form_submitted");
       const delivered =
         response.ok === true &&
         payload.ok === true &&

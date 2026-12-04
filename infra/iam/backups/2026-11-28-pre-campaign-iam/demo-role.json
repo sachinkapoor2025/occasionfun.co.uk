@@ -1,0 +1,27 @@
+{
+  "Role": {
+    "Path": "/",
+    "RoleName": "occasionfun-cloudformation-demo",
+    "RoleId": "AROA3SX5TFQUXX4TR4RSI",
+    "Arn": "arn:aws:iam::796174527529:role/occasionfun-cloudformation-demo",
+    "CreateDate": "2026-11-11T10:20:32+00:00",
+    "AssumeRolePolicyDocument": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": {
+            "Service": "cloudformation.amazonaws.com"
+          },
+          "Action": "sts:AssumeRole"
+        }
+      ]
+    },
+    "Description": "CloudFormation execution role for the OccasionFun demo stack occasionfun-co-uk-contact.",
+    "MaxSessionDuration": 3600,
+    "RoleLastUsed": {
+      "LastUsedDate": "2026-11-28T10:38:57+00:00",
+      "Region": "eu-west-2"
+    }
+  }
+}

@@ -1,0 +1,114 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { SMTP_SECRET_ARN } from "../scripts/deployment-targets.mjs";
+import { renderContactTemplate } from "../scripts/render-contact-template.mjs";
+import { renderPlatformTemplate } from "../scripts/render-platform-template.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const source = readFileSync(path.join(root, "infra/contact-api/template.yaml"), "utf8");
+
+describe("production platform template", () => {
+  const platform = renderPlatformTemplate(source);
+  const contact = renderContactTemplate(source, "prod");
+
+  it("keeps the leads table in the contact stack and out of the platform stack", () => {
+    expect(contact).toContain("TableName: occasionfun-co-uk-prod-leads");
+    expect(contact).toContain("DeletionPolicy: Retain");
+    expect(contact).toContain("DeletionProtectionEnabled: true");
+    expect(contact).toContain("Path: /chat/start");
+    expect(contact).toContain('CHATBOT_ENABLED: "true"');
+    expect(contact).not.toContain("ChatEmailWorkerFunction");
+    expect(platform).not.toMatch(/^ {2}LeadsTable:/m);
+    expect(platform).toContain("LeadsTableName:");
+    expect(platform).toContain("!Ref LeadsTableArn");
+    expect(platform).not.toContain("!GetAtt LeadsTable.Arn");
+  });
+
+  it("uses the existing SMTP secret and disables country measurement", () => {
+    expect(platform).toContain(`Default: ${SMTP_SECRET_ARN}`);
+    for (const logicalId of ["ChatEmailWorkerFunction", "MarketingMailFunction", "MarketingSendFunction"]) {
+      const start = platform.indexOf(`  ${logicalId}:`);
+      const next = platform.slice(start + 1).search(/\n {2}[A-Za-z]/);
+      const block = platform.slice(start, start + 1 + next);
+      expect(block).toContain("SMTP_SECRET_ARN: !Ref SmtpSecretArn");
+      expect(block).not.toContain("MARKETING_CREDENTIAL_TABLE_NAME");
+    }
+    expect(platform.match(/SMTP_SECRET_ARN: !Ref SmtpSecretArn/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(contact.match(/SMTP_SECRET_ARN: !Ref SmtpSecretArn/g)).toHaveLength(2);
+    expect(platform.match(/AGGREGATE_MEASUREMENT_ENABLED: "false"/g)).toHaveLength(1);
+    expect(platform).toContain('GEOLITE2_COUNTRY_DB: ""');
+    expect(platform).not.toContain('AGGREGATE_MEASUREMENT_ENABLED: "true"');
+    expect(platform).not.toContain("geolite2");
+    expect(platform).toContain("[PROD]");
+    expect(platform).not.toContain("[DEMO]");
+  });
+
+  it("does not copy demo names, pools, or APIs", () => {
+    for (const token of [
+      "occasionfun-co-uk-demo-",
+      "eu-west-2_Pw5MnHIuu",
+      "2coqaaar11pbtkrmqb7geprem9",
+      "0e6zpkvbkj",
+      "0yjlr5feea",
+      "aemswyltyc",
+      "ccye2r23v3",
+      "amplifyapp.com",
+      "BEGIN DEMO",
+      "DeletionPolicy: Delete",
+    ]) {
+      expect(platform).not.toContain(token);
+    }
+    expect(platform).toContain("occasionfun-co-uk-prod-users");
+    expect(platform).toContain("occasionfun-co-uk-prod-chat-email");
+    expect(platform).toContain("AllowAdminCreateUserOnly: false");
+    expect(platform).toContain("GroupName: admin");
+    expect(platform).toContain("DeletionProtection: ACTIVE");
+  });
+
+  it("protects the platform user pool, tables, and chat queues from replacement", () => {
+    const policy = JSON.parse(
+      readFileSync(path.join(root, "infra/iam/occasionfun-prod-platform-stack-policy.json"), "utf8"),
+    ) as { Statement: Array<{ Effect: string; Action: string | string[]; Resource: string | string[] }> };
+    const resources = new Map<string, string>();
+    for (const match of platform.matchAll(/^  ([A-Za-z0-9]+):\r?\n    Type: (AWS::(?:DynamoDB::Table|Cognito::UserPool|SQS::Queue))$/gm)) {
+      resources.set(match[1], match[2]);
+    }
+    const denied = policy.Statement.filter((statement) => statement.Effect === "Deny").flatMap((statement) =>
+      (Array.isArray(statement.Resource) ? statement.Resource : [statement.Resource]).map((resource) =>
+        resource.replace("LogicalResourceId/", ""),
+      ),
+    );
+    const required = [...resources.entries()]
+      .filter(([, type]) => type !== "AWS::SQS::Queue" || denied.some((id) => id.startsWith("ChatEmail")))
+      .map(([id, type]) => ({ id, type }))
+      .filter(({ type, id }) => type !== "AWS::SQS::Queue" || id === "ChatEmailQueue" || id === "ChatEmailDLQ");
+    for (const { id, type } of required) {
+      if (type === "AWS::SQS::Queue" && id !== "ChatEmailQueue" && id !== "ChatEmailDLQ") continue;
+      expect(denied, id).toContain(id);
+      expect(resources.get(id)).toBe(type);
+    }
+    expect(denied).toEqual([
+      "AdminUserPool",
+      "VisitorsTable",
+      "PageViewsTable",
+      "TrafficStatsTable",
+      "MarketingSettingsTable",
+      "MarketingCredentialTable",
+      "MarketingRateLimitTable",
+      "MarketingDirectoryTable",
+      "MarketingCampaignTable",
+      "ChatEmailQueue",
+      "ChatEmailDLQ",
+    ]);
+    expect(denied).not.toContain("MarketingSendQueue");
+    expect(policy.Statement.at(-1)).toMatchObject({ Effect: "Allow", Action: "Update:*", Resource: "*" });
+    for (const statement of policy.Statement.filter((item) => item.Effect === "Deny")) {
+      expect(statement.Action).toEqual(["Update:Replace", "Update:Delete"]);
+    }
+    const script = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
+    expect(script).toContain("infra/iam/occasionfun-prod-platform-stack-policy.json");
+    expect(script.match(/retain_platform_stack_policy/g)).toHaveLength(3);
+  });
+});

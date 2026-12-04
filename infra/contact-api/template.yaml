@@ -43,9 +43,53 @@ Parameters:
       stack. Do not combine those lists and do not use a wildcard. When
       updating the existing demo stack, pass the origins already configured
       on that API so its CORS configuration is preserved.
+  # BEGIN DEMO ADMIN PARAMETERS
+  AdminDeploymentPhase:
+    Type: String
+    Default: none
+    AllowedValues:
+      - none
+      - identity
+      - api
+    Description: >
+      Demo contact stack only. none adds no admin resources. identity
+      creates the pool, client, and group with deletion protection
+      inactive. api sets deletion protection active and creates the
+      protected admin API. Do not pass this parameter to production.
+  # END DEMO ADMIN PARAMETERS
+  # BEGIN DEMO ANALYTICS PARAMETERS
+  AnalyticsDeployment:
+    Type: String
+    Default: disabled
+    AllowedValues:
+      - disabled
+      - enabled
+    Description: >
+      Demo contact stack only. disabled creates no analytics tables, function,
+      or API. enabled creates them. Production rendering removes this parameter,
+      so it cannot turn analytics on in production.
+  # END DEMO ANALYTICS PARAMETERS
 
 Conditions:
   IsProduction: !Equals [!Ref Environment, "prod"]
+  # BEGIN DEMO ADMIN CONDITIONS
+  IsDemo: !Equals [!Ref Environment, "demo"]
+  IsAdminIdentityPhase: !Equals [!Ref AdminDeploymentPhase, "identity"]
+  IsAdminApiPhase: !Equals [!Ref AdminDeploymentPhase, "api"]
+  DeployAdminIdentity: !And
+    - !Condition IsDemo
+    - !Or
+      - !Condition IsAdminIdentityPhase
+      - !Condition IsAdminApiPhase
+  DeployAdminApi: !And
+    - !Condition IsDemo
+    - !Condition IsAdminApiPhase
+  # END DEMO ADMIN CONDITIONS
+  # BEGIN DEMO ANALYTICS CONDITIONS
+  DeployAnalytics: !And
+    - !Condition IsDemo
+    - !Equals [!Ref AnalyticsDeployment, "enabled"]
+  # END DEMO ANALYTICS CONDITIONS
 
 Globals:
   Function:
@@ -58,6 +102,8 @@ Globals:
 Resources:
   LeadsTable:
     Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       TableName: occasionfun-co-uk-leads
       BillingMode: PAY_PER_REQUEST
@@ -84,6 +130,7 @@ Resources:
         PointInTimeRecoveryEnabled: true
       SSESpecification:
         SSEEnabled: true
+      DeletionProtectionEnabled: true
       TimeToLiveSpecification:
         AttributeName: expiresAt
         Enabled: true
@@ -116,6 +163,9 @@ Resources:
           SMTP_TO: dgv@mydgv.com,priya.yadav@mydgv.com,nitin.bhatt@mydgv.com,prashant@occasionfun.co.uk,bids@occasionfun.co.uk
           NOTIFICATION_SUBJECT_PREFIX: !If [IsProduction, "[PROD]", "[DEMO]"]
           LEAD_RETENTION_DAYS: "365"
+  # BEGIN DEMO CHAT ENVIRONMENT
+          CHATBOT_ENABLED: "true"
+  # END DEMO CHAT ENVIRONMENT
       Policies:
         - Statement:
             - Effect: Allow
@@ -128,6 +178,16 @@ Resources:
               Action:
                 - secretsmanager:GetSecretValue
               Resource: !Ref SmtpSecretArn
+            - Effect: Allow
+              Action: dynamodb:TransactWriteItems
+              Resource: !GetAtt LeadsTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  dynamodb:LeadingKeys:
+                    - "chat#*"
+                    - "chat-outbox#*"
+                "Null":
+                  dynamodb:LeadingKeys: "false"
       Events:
         PostContact:
           Type: HttpApi
@@ -135,6 +195,44 @@ Resources:
             ApiId: !Ref ContactHttpApi
             Path: /contact
             Method: POST
+  # BEGIN DEMO CHAT ROUTES
+        PostChatStart:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/start
+            Method: POST
+        PostChatVisitorMessage:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/message
+            Method: POST
+        PostChatCheckpoint:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/checkpoint
+            Method: POST
+        PostChatComplete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/complete
+            Method: POST
+        GetChatStatus:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/status
+            Method: GET
+        PostChatInterpret:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ContactHttpApi
+            Path: /chat/interpret
+            Method: POST
+  # END DEMO CHAT ROUTES
 
   ContactRetryFunction:
     Type: AWS::Serverless::Function
@@ -189,14 +287,2006 @@ Resources:
         AllowOrigins: !Ref AllowedOrigins
         AllowHeaders:
           - content-type
+          - authorization
         AllowMethods:
           - POST
+          - GET
           - OPTIONS
         MaxAge: 600
       DefaultRouteSettings:
         ThrottlingBurstLimit: 10
         ThrottlingRateLimit: 5
         DetailedMetricsEnabled: true
+
+  # BEGIN DEMO CHAT RESOURCES
+  # Demo only. Production rendering removes this region.
+  ChatIdleLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-chat-idle
+      RetentionInDays: 30
+
+  ChatIdleFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: occasionfun-co-uk-chat-idle
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ChatIdleLeads
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub "${LeadsTable.Arn}/index/notification-due"
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:LeadingKeys:
+                      - chat-active
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt LeadsTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "chat#*"
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action: dynamodb:TransactWriteItems
+                Resource: !GetAtt LeadsTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "chat#*"
+                      - "chat-outbox#*"
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !GetAtt ChatIdleLogGroup.Arn
+                  - !Sub "${ChatIdleLogGroup.Arn}:*"
+
+  ChatIdleFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ChatIdleLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-chat-idle
+      Handler: handler.idleHandler
+      CodeUri: chat-idle-dist/
+      Timeout: 60
+      Description: Completes inactive chatbot conversations. Does not send email.
+      Role: !GetAtt ChatIdleFunctionRole.Arn
+      Environment:
+        Variables:
+          LEADS_TABLE_NAME: !Ref LeadsTable
+
+  ChatIdleFunctionSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: occasionfun-co-uk-chat-idle
+      Description: Completes inactive chatbot conversations.
+      ScheduleExpression: rate(1 minute)
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt ChatIdleFunction.Arn
+          Id: ChatIdleFunctionScheduleTarget
+
+  ChatIdleFunctionInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatIdleFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ChatIdleFunctionSchedule.Arn
+
+  ChatEmailDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: occasionfun-co-uk-chat-email-dlq
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  ChatEmailQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: occasionfun-co-uk-chat-email
+      VisibilityTimeout: 180
+      MessageRetentionPeriod: 345600
+      ReceiveMessageWaitTimeSeconds: 0
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ChatEmailDLQ.Arn
+        maxReceiveCount: 5
+
+  ChatDispatchLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-chat-dispatch
+      RetentionInDays: 30
+
+  ChatDispatchFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: occasionfun-co-uk-chat-dispatch
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ChatDispatchOutbox
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub "${LeadsTable.Arn}/index/notification-due"
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:LeadingKeys:
+                      - chat-outbox-pending
+                      - chat-outbox-publishing
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: !GetAtt LeadsTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "chat-outbox#*"
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt ChatEmailQueue.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !GetAtt ChatDispatchLogGroup.Arn
+                  - !Sub "${ChatDispatchLogGroup.Arn}:*"
+
+  ChatDispatchFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ChatDispatchLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-chat-dispatch
+      Handler: handler.dispatchHandler
+      CodeUri: chat-dispatch-dist/
+      Timeout: 60
+      Description: Publishes chatbot notification jobs. Does not send email.
+      Role: !GetAtt ChatDispatchFunctionRole.Arn
+      Environment:
+        Variables:
+          LEADS_TABLE_NAME: !Ref LeadsTable
+          CHAT_EMAIL_QUEUE_URL: !Ref ChatEmailQueue
+
+  ChatDispatchFunctionSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: occasionfun-co-uk-chat-dispatch
+      Description: Publish due chatbot notification jobs.
+      ScheduleExpression: rate(1 minute)
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt ChatDispatchFunction.Arn
+          Id: ChatDispatchFunctionScheduleTarget
+
+  ChatDispatchFunctionInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ChatDispatchFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ChatDispatchFunctionSchedule.Arn
+
+  ChatEmailWorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-chat-email
+      RetentionInDays: 30
+
+  ChatEmailWorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: occasionfun-co-uk-chat-email
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ChatEmailDelivery
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt LeadsTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys:
+                      - "chat#*"
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                  - sqs:ChangeMessageVisibility
+                Resource: !GetAtt ChatEmailQueue.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SmtpSecretArn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !GetAtt ChatEmailWorkerLogGroup.Arn
+                  - !Sub "${ChatEmailWorkerLogGroup.Arn}:*"
+
+  ChatEmailWorkerFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: ChatEmailWorkerLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-chat-email
+      Handler: handler.emailHandler
+      CodeUri: chat-email-dist/
+      Timeout: 30
+      Description: Sends chatbot enquiry transcripts through the existing SMTP secret.
+      Role: !GetAtt ChatEmailWorkerRole.Arn
+      Environment:
+        Variables:
+          LEADS_TABLE_NAME: !Ref LeadsTable
+          SMTP_SECRET_ARN: !Ref SmtpSecretArn
+          SMTP_FROM: enquiries@occasionfun.co.uk
+          SMTP_TO: dgv@mydgv.com,priya.yadav@mydgv.com,nitin.bhatt@mydgv.com,prashant@occasionfun.co.uk,bids@occasionfun.co.uk
+          NOTIFICATION_SUBJECT_PREFIX: "[DEMO]"
+
+  ChatEmailEventSource:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt ChatEmailQueue.Arn
+      FunctionName: !Ref ChatEmailWorkerFunction
+      BatchSize: 1
+      Enabled: true
+      FunctionResponseTypes:
+        - ReportBatchItemFailures
+
+  # END DEMO CHAT RESOURCES
+
+  # BEGIN DEMO ADMIN RESOURCES
+  # Created only when Environment is demo. Production rendering removes this region.
+  AdminUserPool:
+    Type: AWS::Cognito::UserPool
+    Condition: DeployAdminIdentity
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: occasionfun-co-uk-demo-users
+      # Inactive while the pool is first created, so a failed phase-1
+      # rollback can delete it. Phase api sets this to ACTIVE in place.
+      DeletionProtection: !If [IsAdminApiPhase, ACTIVE, INACTIVE]
+      # Refresh-token rotation requires Essentials or Plus.
+      # New pools default to Essentials; this pins that requirement.
+      UserPoolTier: ESSENTIALS
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      # MFA is off. Sign-in is email and password. SMS MFA and email
+      # MFA are not enabled. Dashboard access stays the admin group.
+      MfaConfiguration: "OFF"
+
+  AdminUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: DeployAdminIdentity
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      ClientName: occasionfun-co-uk-demo-admin-web
+      UserPoolId: !Ref AdminUserPool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      # False is the documented SDK-only setting. Callback URLs, logout
+      # URLs, scopes, and OAuth grants are omitted because they require
+      # this flag to be true.
+      AllowedOAuthFlowsUserPoolClient: false
+      # This list replaces the default that includes
+      # ALLOW_REFRESH_TOKEN_AUTH. Password, choice-based, and custom
+      # API flows are not enabled.
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 12
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: hours
+      RefreshTokenRotation:
+        Feature: ENABLED
+        RetryGracePeriodSeconds: 0
+
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Condition: DeployAdminIdentity
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      GroupName: admin
+      UserPoolId: !Ref AdminUserPool
+      Description: Dashboard access. Change membership in the Cognito console.
+
+  AdminAuthorizerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAdminApi
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-admin-authorizer
+      RetentionInDays: 30
+
+  AdminApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAdminApi
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-admin-api
+      RetentionInDays: 30
+
+  AdminAuthorizerRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAdminApi
+    Properties:
+      RoleName: occasionfun-co-uk-demo-admin-authorizer
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${AdminAuthorizerLogGroup.Arn}:*"
+
+  AdminApiRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAdminApi
+    Properties:
+      RoleName: occasionfun-co-uk-demo-admin-api
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${AdminApiLogGroup.Arn}:*"
+        - PolicyName: existing-leads-enquiries
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource: !Sub "${LeadsTable.Arn}/index/notification-due"
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt LeadsTable.Arn
+        - PolicyName: marketing-settings
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                Resource: !GetAtt MarketingSettingsTable.Arn
+        - PolicyName: marketing-mail-invoke
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: !GetAtt MarketingMailFunction.Arn
+        - PolicyName: marketing-directory
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt MarketingDirectoryTable.Arn
+                  - !Sub "${MarketingDirectoryTable.Arn}/index/*"
+        - PolicyName: marketing-campaigns
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt MarketingCampaignTable.Arn
+                  - !Sub "${MarketingCampaignTable.Arn}/index/*"
+
+  AdminAuthorizerFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAdminApi
+    DependsOn: AdminAuthorizerLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-admin-authorizer
+      Role: !GetAtt AdminAuthorizerRole.Arn
+      Handler: handler.authorizer
+      Runtime: nodejs22.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      CodeUri: admin-dist/
+      Timeout: 5
+      Description: Verifies Cognito access tokens for the demo admin API.
+      Environment:
+        Variables:
+          ENVIRONMENT: !Ref Environment
+          COGNITO_REGION: !Ref AWS::Region
+          COGNITO_USER_POOL_ID: !Ref AdminUserPool
+          COGNITO_CLIENT_ID: !Ref AdminUserPoolClient
+
+  # The authoriser id is assigned when API Gateway creates the authoriser,
+  # so this source is every authoriser on this API and no other API.
+  AdminAuthorizerInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminAuthorizerFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/authorizers/*
+
+  AdminApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/health
+
+  AdminEnquiryListInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/enquiries
+
+  AdminEnquirySummaryInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/enquiries/summary
+
+  AdminEnquiryReadInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/enquiries/*
+
+  AdminEnquiryReviewInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/PATCH/enquiries/*
+
+  AdminConversationListInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/conversations
+
+  AdminConversationReadInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/conversations/*
+
+  AdminApiFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAdminApi
+    DependsOn: AdminApiLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-admin-api
+      Role: !GetAtt AdminApiRole.Arn
+      Handler: handler.api
+      Runtime: nodejs24.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      CodeUri: admin-dist/
+      Timeout: 15
+      Description: Protected demo admin routes for health, enquiries, and marketing settings.
+      Environment:
+        Variables:
+          ENVIRONMENT: !Ref Environment
+          COGNITO_REGION: !Ref AWS::Region
+          COGNITO_USER_POOL_ID: !Ref AdminUserPool
+          COGNITO_CLIENT_ID: !Ref AdminUserPoolClient
+          LEADS_TABLE_NAME: !Ref LeadsTable
+          MARKETING_TABLE_NAME: !Ref MarketingSettingsTable
+          MARKETING_SMTP_CONFIGURED: "true"
+          MARKETING_MAIL_FUNCTION_NAME: !Ref MarketingMailFunction
+          MARKETING_DIRECTORY_TABLE_NAME: !Ref MarketingDirectoryTable
+          MARKETING_CAMPAIGN_TABLE_NAME: !Ref MarketingCampaignTable
+          MARKETING_PUBLIC_BASE_URL: !GetAtt MarketingPublicHttpApi.ApiEndpoint
+
+  AnalyticsReportLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAdminApi
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-analytics-report
+      RetentionInDays: 30
+
+  AnalyticsReportRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAdminApi
+    Properties:
+      RoleName: occasionfun-co-uk-demo-analytics-report
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${AnalyticsReportLogGroup.Arn}:*"
+        - PolicyName: traffic-stats-read
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-traffic-stats
+
+  AnalyticsReportFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAdminApi
+    DependsOn: AnalyticsReportLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-analytics-report
+      Role: !GetAtt AnalyticsReportRole.Arn
+      Handler: report.handler
+      Runtime: nodejs24.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      CodeUri: analytics-report-dist/
+      Timeout: 15
+      Description: Read-only aggregate statistics for the demo admin API. No visitor identifiers.
+      Environment:
+        Variables:
+          TRAFFIC_STATS_TABLE_NAME: occasionfun-co-uk-demo-traffic-stats
+
+  AnalyticsReportFunctionGetSummaryPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AnalyticsReportFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/analytics/summary
+
+  AdminHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Condition: DeployAdminApi
+    Properties:
+      StageName: $default
+      FailOnWarnings: true
+      CorsConfiguration:
+        AllowOrigins:
+          - https://demo.d2oib89bmco9su.amplifyapp.com
+          - https://d2oib89bmco9su.amplifyapp.com
+        AllowHeaders:
+          - authorization
+          - content-type
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+        MaxAge: 600
+      DefinitionBody:
+        openapi: "3.0.1"
+        info:
+          title: OccasionFun demo admin API
+          version: "1.1"
+        # Root security is the default. A new path inherits the authoriser.
+        # SAM's Auth.AuthorizerResultTtlInSeconds is not written into an HTTP
+        # API unless an identity source is set, and an identity source would
+        # reject a missing token before the authoriser runs.
+        security:
+          - AdminAccessTokenAuthorizer: []
+        paths:
+          /health:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /analytics/summary:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AnalyticsReportFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /analytics/visitors:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AnalyticsActivityFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /analytics/page-views:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AnalyticsActivityFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /marketing/settings:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+            post:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /marketing/settings/test-connection:
+            post:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /marketing/settings/test-email:
+            post:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /marketing/senders:
+            post:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /marketing/senders/{senderId}:
+            post:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /marketing/allowlist:
+            post:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /marketing/workspace:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+            post:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /conversations:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /conversations/{conversationId}:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /enquiries:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /enquiries/summary:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+          /enquiries/{idempotencyKey}:
+            get:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+            patch:
+              security:
+                - AdminAccessTokenAuthorizer: []
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations
+                timeoutInMillis: 15000
+        components:
+          securitySchemes:
+            AdminAccessTokenAuthorizer:
+              type: apiKey
+              name: Authorization
+              in: header
+              x-amazon-apigateway-authorizer:
+                type: request
+                authorizerUri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminAuthorizerFunction.Arn}/invocations
+                authorizerPayloadFormatVersion: "2.0"
+                enableSimpleResponses: true
+                authorizerResultTtlInSeconds: 0
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+        DetailedMetricsEnabled: true
+  # END DEMO ADMIN RESOURCES
+
+  # BEGIN DEMO ANALYTICS RESOURCES
+  # Created only when Environment is demo and AnalyticsDeployment is enabled.
+  VisitorsTable:
+    Type: AWS::DynamoDB::Table
+    Condition: DeployAnalytics
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: occasionfun-co-uk-demo-visitors
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: visitorId
+          AttributeType: S
+        - AttributeName: itemKey
+          AttributeType: S
+        - AttributeName: day
+          AttributeType: S
+      KeySchema:
+        - AttributeName: visitorId
+          KeyType: HASH
+        - AttributeName: itemKey
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: by-activity-day
+          KeySchema:
+            - AttributeName: day
+              KeyType: HASH
+            - AttributeName: visitorId
+              KeyType: RANGE
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes:
+              - itemKey
+              - expiresAt
+              - firstSeenDay
+              - newVisitor
+              - source
+              - landingPath
+              - lastEventAt
+              - dayFirstAt
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  PageViewsTable:
+    Type: AWS::DynamoDB::Table
+    Condition: DeployAnalytics
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: occasionfun-co-uk-demo-page-views
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: visitorId
+          AttributeType: S
+        - AttributeName: eventSort
+          AttributeType: S
+        - AttributeName: eventDay
+          AttributeType: S
+      KeySchema:
+        - AttributeName: visitorId
+          KeyType: HASH
+        - AttributeName: eventSort
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: by-event-day
+          KeySchema:
+            - AttributeName: eventDay
+              KeyType: HASH
+            - AttributeName: eventSort
+              KeyType: RANGE
+          # This projection is the deployed index. DynamoDB cannot add projected
+          # attributes in place, and visitorId is already projected because it is
+          # the table key. Engagement fields are read from the base table.
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes:
+              - expiresAt
+              - eventId
+              - sessionId
+              - pagePath
+              - source
+              - referrerHost
+              - utmSource
+              - utmMedium
+              - utmCampaign
+              - utmTerm
+              - utmContent
+              - deviceCategory
+              - browserCategory
+              - occurredAt
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  AnalyticsIngestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAnalytics
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-analytics-ingest
+      RetentionInDays: 30
+
+  AnalyticsIngestRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAnalytics
+    Properties:
+      RoleName: occasionfun-co-uk-demo-analytics-ingest
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${AnalyticsIngestLogGroup.Arn}:*"
+        - PolicyName: analytics-ingest
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:GetItem
+                Resource:
+                  - !GetAtt VisitorsTable.Arn
+                  - !GetAtt PageViewsTable.Arn
+              # Day-item correction queries the visitor partition. It does not query an index.
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource: !GetAtt VisitorsTable.Arn
+
+  AnalyticsIngestFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAnalytics
+    DependsOn: AnalyticsIngestLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-analytics-ingest
+      Role: !GetAtt AnalyticsIngestRole.Arn
+      Handler: handler.handler
+      Runtime: nodejs24.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      # Built from infra/analytics and staged at analytics-dist/. SAM build
+      # packages this directory, and a future Demo deploy uploads that package.
+      CodeUri: analytics-dist/
+      Timeout: 10
+      Description: Public demo ingestion for first-party page views. No leads access.
+      Environment:
+        Variables:
+          VISITORS_TABLE_NAME: !Ref VisitorsTable
+          PAGE_VIEWS_TABLE_NAME: !Ref PageViewsTable
+
+  # The route is declared on the API, not as a function event. A conditional
+  # function event makes SAM nest Fn::If on the same condition, which fails lint.
+  AnalyticsIngestFunctionPostCollectPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAnalytics
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AnalyticsIngestFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AnalyticsHttpApi}/$default/POST/analytics/collect
+
+  TrafficStatsTable:
+    Type: AWS::DynamoDB::Table
+    Condition: DeployAnalytics
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: occasionfun-co-uk-demo-traffic-stats
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: statDay
+          AttributeType: S
+        - AttributeName: statKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: statDay
+          KeyType: HASH
+        - AttributeName: statKey
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  AnalyticsMeasureLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAnalytics
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-analytics-measure
+      RetentionInDays: 30
+
+  AnalyticsMeasureRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAnalytics
+    Properties:
+      RoleName: occasionfun-co-uk-demo-analytics-measure
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${AnalyticsMeasureLogGroup.Arn}:*"
+        - PolicyName: traffic-stats
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt TrafficStatsTable.Arn
+
+  AnalyticsMeasureFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAnalytics
+    DependsOn: AnalyticsMeasureLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-analytics-measure
+      Role: !GetAtt AnalyticsMeasureRole.Arn
+      Handler: measure.handler
+      Runtime: nodejs24.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      CodeUri: analytics-measure-dist/
+      Timeout: 10
+      Description: Demo aggregate page counters. No visitor identifiers. Writes stay off until privacy review.
+      Environment:
+        Variables:
+          TRAFFIC_STATS_TABLE_NAME: !Ref TrafficStatsTable
+          # Writes stay off until the privacy notice and statistical-purpose review are approved.
+          AGGREGATE_MEASUREMENT_ENABLED: "false"
+          GEOLITE2_COUNTRY_DB: ""
+
+  AnalyticsMeasureFunctionPostMeasurePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAnalytics
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AnalyticsMeasureFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AnalyticsHttpApi}/$default/POST/analytics/measure
+
+  AnalyticsHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Condition: DeployAnalytics
+    Properties:
+      StageName: $default
+      FailOnWarnings: true
+      CorsConfiguration:
+        AllowOrigins:
+          - https://occasionfun.co.uk
+          - https://www.occasionfun.co.uk
+          - https://demo.d2oib89bmco9su.amplifyapp.com
+          - https://d2oib89bmco9su.amplifyapp.com
+        AllowHeaders:
+          - content-type
+        AllowMethods:
+          - POST
+          - OPTIONS
+        MaxAge: 600
+      DefinitionBody:
+        openapi: "3.0.1"
+        info:
+          title: OccasionFun demo analytics ingestion
+          version: "1.0"
+        paths:
+          /analytics/collect:
+            post:
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AnalyticsIngestFunction.Arn}/invocations
+                timeoutInMillis: 10000
+          /analytics/measure:
+            post:
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AnalyticsMeasureFunction.Arn}/invocations
+                timeoutInMillis: 10000
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+        DetailedMetricsEnabled: true
+
+  AnalyticsActivityLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAdminApi
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-analytics-activity
+      RetentionInDays: 30
+
+  AnalyticsActivityRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAdminApi
+    Properties:
+      RoleName: occasionfun-co-uk-demo-analytics-activity
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${AnalyticsActivityLogGroup.Arn}:*"
+        - PolicyName: visitor-activity-read
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                Resource:
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-visitors/index/by-activity-day
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-page-views/index/by-event-day
+              - Effect: Allow
+                Action:
+                  - dynamodb:BatchGetItem
+                Resource:
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-visitors
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/occasionfun-co-uk-demo-page-views
+
+  AnalyticsActivityFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAdminApi
+    DependsOn: AnalyticsActivityLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-analytics-activity
+      Role: !GetAtt AnalyticsActivityRole.Arn
+      Handler: activity.handler
+      Runtime: nodejs24.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      CodeUri: analytics-activity-dist/
+      Timeout: 15
+      Description: Read-only visitor days and page views for the demo admin API. No visitor identifiers in the response.
+      Environment:
+        Variables:
+          VISITORS_TABLE_NAME: occasionfun-co-uk-demo-visitors
+          PAGE_VIEWS_TABLE_NAME: occasionfun-co-uk-demo-page-views
+
+  AnalyticsActivityFunctionGetVisitorsPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AnalyticsActivityFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/analytics/visitors
+
+  AnalyticsActivityFunctionGetPageViewsPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AnalyticsActivityFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/analytics/page-views
+  # END DEMO ANALYTICS RESOURCES
+
+  # BEGIN DEMO MARKETING RESOURCES
+  # Demo admin API phase only. Production rendering removes this region.
+  # Public SMTP settings live in MarketingSettingsTable. The password does not.
+  # The contact SMTP secret is not used.
+  MarketingSettingsTable:
+    Type: AWS::DynamoDB::Table
+    Condition: DeployAdminApi
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: occasionfun-co-uk-demo-marketing-settings
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  MarketingSettingsGetPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/marketing/settings
+
+  MarketingSettingsPostPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/POST/marketing/settings
+
+  MarketingConnectionTestPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/POST/marketing/settings/test-connection
+
+  MarketingTestEmailPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/POST/marketing/settings/test-email
+
+  MarketingSendersPostPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/POST/marketing/senders
+
+  MarketingSenderPostPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/POST/marketing/senders/*
+
+  MarketingAllowlistPostPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/POST/marketing/allowlist
+
+  # Retained so an existing demo item is not deleted. No function can read or write it.
+  # SMTP authentication uses the contact secret instead of a password stored here.
+  MarketingCredentialTable:
+    Type: AWS::DynamoDB::Table
+    Condition: DeployAdminApi
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: occasionfun-co-uk-demo-marketing-credentials
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      SSESpecification:
+        SSEEnabled: true
+
+  # Expiring test-send counters. The mail function is the only role that can write them.
+  MarketingRateLimitTable:
+    Type: AWS::DynamoDB::Table
+    Condition: DeployAdminApi
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: occasionfun-co-uk-demo-marketing-rate-limits
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      SSESpecification:
+        SSEEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  MarketingMailLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAdminApi
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-marketing-mail
+      RetentionInDays: 30
+
+  MarketingMailRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAdminApi
+    Properties:
+      RoleName: occasionfun-co-uk-demo-marketing-mail
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${MarketingMailLogGroup.Arn}:*"
+        - PolicyName: shared-smtp-secret
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SmtpSecretArn
+        - PolicyName: marketing-rate-limits
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                Resource: !GetAtt MarketingRateLimitTable.Arn
+
+  MarketingMailFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAdminApi
+    DependsOn: MarketingMailLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-marketing-mail
+      Role: !GetAtt MarketingMailRole.Arn
+      Handler: mail.handler
+      Runtime: nodejs24.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      CodeUri: admin-dist/
+      Timeout: 8
+      Description: Marketing SMTP verify and test send through the existing contact SMTP secret.
+      Environment:
+        Variables:
+          SMTP_SECRET_ARN: !Ref SmtpSecretArn
+          MARKETING_RATE_TABLE_NAME: !Ref MarketingRateLimitTable
+
+  MarketingMailInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref MarketingMailFunction
+      Principal: !GetAtt AdminApiRole.Arn
+
+  MarketingWorkspaceGetPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/marketing/workspace
+
+  MarketingWorkspacePostPermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AdminApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/POST/marketing/workspace
+
+  MarketingDirectoryTable:
+    Type: AWS::DynamoDB::Table
+    Condition: DeployAdminApi
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: occasionfun-co-uk-demo-marketing-directory
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: gsi1pk
+          AttributeType: S
+        - AttributeName: gsi1sk
+          AttributeType: S
+        - AttributeName: gsi2pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: email-index
+          KeySchema:
+            - AttributeName: gsi1pk
+              KeyType: HASH
+            - AttributeName: gsi1sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: token-index
+          KeySchema:
+            - AttributeName: gsi2pk
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  MarketingCampaignTable:
+    Type: AWS::DynamoDB::Table
+    Condition: DeployAdminApi
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: occasionfun-co-uk-demo-marketing-campaigns
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: gsi1pk
+          AttributeType: S
+        - AttributeName: gsi1sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: status-index
+          KeySchema:
+            - AttributeName: gsi1pk
+              KeyType: HASH
+            - AttributeName: gsi1sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  MarketingSendDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Condition: DeployAdminApi
+    Properties:
+      QueueName: occasionfun-co-uk-demo-marketing-send-dlq
+      MessageRetentionPeriod: 1209600
+
+  MarketingSendQueue:
+    Type: AWS::SQS::Queue
+    Condition: DeployAdminApi
+    Properties:
+      QueueName: occasionfun-co-uk-demo-marketing-send
+      VisibilityTimeout: 90
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt MarketingSendDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  MarketingSendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAdminApi
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-marketing-send
+      RetentionInDays: 30
+
+  MarketingSendRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAdminApi
+    Properties:
+      RoleName: occasionfun-co-uk-demo-marketing-send
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${MarketingSendLogGroup.Arn}:*"
+        - PolicyName: marketing-directory
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt MarketingDirectoryTable.Arn
+                  - !Sub "${MarketingDirectoryTable.Arn}/index/*"
+        - PolicyName: marketing-campaigns
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt MarketingCampaignTable.Arn
+                  - !Sub "${MarketingCampaignTable.Arn}/index/*"
+        - PolicyName: shared-smtp-secret
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SmtpSecretArn
+        - PolicyName: marketing-send-queue
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                  - sqs:ChangeMessageVisibility
+                Resource: !GetAtt MarketingSendQueue.Arn
+
+  MarketingSendFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAdminApi
+    DependsOn: MarketingSendLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-marketing-send
+      Role: !GetAtt MarketingSendRole.Arn
+      Handler: send.handler
+      Runtime: nodejs24.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      CodeUri: admin-dist/
+      Timeout: 20
+      ReservedConcurrentExecutions: 2
+      Description: Marketing queue worker. Sends through the existing contact SMTP secret.
+      Environment:
+        Variables:
+          MARKETING_DIRECTORY_TABLE_NAME: !Ref MarketingDirectoryTable
+          MARKETING_CAMPAIGN_TABLE_NAME: !Ref MarketingCampaignTable
+          SMTP_SECRET_ARN: !Ref SmtpSecretArn
+          MARKETING_PUBLIC_BASE_URL: !GetAtt MarketingPublicHttpApi.ApiEndpoint
+          MARKETING_SMTP_MAX_PER_MINUTE: "30"
+
+  MarketingSendEventSource:
+    Type: AWS::Lambda::EventSourceMapping
+    Condition: DeployAdminApi
+    Properties:
+      EventSourceArn: !GetAtt MarketingSendQueue.Arn
+      FunctionName: !Ref MarketingSendFunction
+      BatchSize: 5
+      MaximumBatchingWindowInSeconds: 1
+      FunctionResponseTypes:
+        - ReportBatchItemFailures
+
+  MarketingScheduleLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAdminApi
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-marketing-schedule
+      RetentionInDays: 30
+
+  MarketingScheduleRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAdminApi
+    Properties:
+      RoleName: occasionfun-co-uk-demo-marketing-schedule
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${MarketingScheduleLogGroup.Arn}:*"
+        - PolicyName: marketing-directory
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt MarketingDirectoryTable.Arn
+                  - !Sub "${MarketingDirectoryTable.Arn}/index/*"
+        - PolicyName: marketing-campaigns
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt MarketingCampaignTable.Arn
+                  - !Sub "${MarketingCampaignTable.Arn}/index/*"
+        - PolicyName: marketing-send-enqueue
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource: !GetAtt MarketingSendQueue.Arn
+
+  MarketingScheduleFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAdminApi
+    DependsOn: MarketingScheduleLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-marketing-schedule
+      Role: !GetAtt MarketingScheduleRole.Arn
+      Handler: schedule.handler
+      Runtime: nodejs24.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      CodeUri: admin-dist/
+      Timeout: 30
+      Description: Starts due demo campaigns and requeues paused work. No SMTP credential access.
+      Environment:
+        Variables:
+          MARKETING_DIRECTORY_TABLE_NAME: !Ref MarketingDirectoryTable
+          MARKETING_CAMPAIGN_TABLE_NAME: !Ref MarketingCampaignTable
+          MARKETING_SEND_QUEUE_URL: !Ref MarketingSendQueue
+          MARKETING_PUBLIC_BASE_URL: !GetAtt MarketingPublicHttpApi.ApiEndpoint
+
+  MarketingScheduleRule:
+    Type: AWS::Events::Rule
+    Condition: DeployAdminApi
+    Properties:
+      Name: occasionfun-co-uk-demo-marketing-schedule
+      ScheduleExpression: rate(1 minute)
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt MarketingScheduleFunction.Arn
+          Id: marketing-schedule
+
+  MarketingSchedulePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref MarketingScheduleFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt MarketingScheduleRule.Arn
+
+  MarketingUnsubscribeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: DeployAdminApi
+    Properties:
+      LogGroupName: /aws/lambda/occasionfun-co-uk-demo-marketing-unsubscribe
+      RetentionInDays: 30
+
+  MarketingUnsubscribeRole:
+    Type: AWS::IAM::Role
+    Condition: DeployAdminApi
+    Properties:
+      RoleName: occasionfun-co-uk-demo-marketing-unsubscribe
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: own-log-group
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${MarketingUnsubscribeLogGroup.Arn}:*"
+        - PolicyName: marketing-directory
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt MarketingDirectoryTable.Arn
+                  - !Sub "${MarketingDirectoryTable.Arn}/index/*"
+
+  MarketingUnsubscribeFunction:
+    Type: AWS::Serverless::Function
+    Condition: DeployAdminApi
+    DependsOn: MarketingUnsubscribeLogGroup
+    Properties:
+      FunctionName: occasionfun-co-uk-demo-marketing-unsubscribe
+      Role: !GetAtt MarketingUnsubscribeRole.Arn
+      Handler: unsubscribe.handler
+      Runtime: nodejs24.x
+      Architectures:
+        - arm64
+      MemorySize: 256
+      CodeUri: admin-dist/
+      Timeout: 8
+      Description: Public demo unsubscribe. No admin credentials and no SMTP secret.
+      Environment:
+        Variables:
+          MARKETING_DIRECTORY_TABLE_NAME: !Ref MarketingDirectoryTable
+          MARKETING_CAMPAIGN_TABLE_NAME: !Ref MarketingCampaignTable
+
+  MarketingPublicHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Condition: DeployAdminApi
+    Properties:
+      StageName: $default
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 5
+        ThrottlingRateLimit: 2
+      DefinitionBody:
+        openapi: "3.0.1"
+        info:
+          title: occasionfun-co-uk-demo-marketing-public
+          version: "1.0"
+        paths:
+          /u/{token}:
+            get:
+              security: []
+              parameters:
+                - name: token
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+              x-amazon-apigateway-integration:
+                payloadFormatVersion: "2.0"
+                type: aws_proxy
+                httpMethod: POST
+                uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${MarketingUnsubscribeFunction.Arn}/invocations
+                timeoutInMillis: 8000
+
+  MarketingPublicUnsubscribePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployAdminApi
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref MarketingUnsubscribeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${MarketingPublicHttpApi}/$default/GET/u/*
+  # END DEMO MARKETING RESOURCES
 
 Outputs:
   ContactEndpoint:
@@ -208,3 +2298,24 @@ Outputs:
     Value: !Ref SmtpSecretArn
   DeploymentEnvironment:
     Value: !Ref Environment
+  # BEGIN DEMO ADMIN OUTPUTS
+  UserPoolId:
+    Condition: DeployAdminIdentity
+    Value: !Ref AdminUserPool
+  UserPoolClientId:
+    Condition: DeployAdminIdentity
+    Value: !Ref AdminUserPoolClient
+  AdminApiBaseUrl:
+    Condition: DeployAdminApi
+    Description: Later value for NEXT_PUBLIC_ADMIN_API_BASE. Not wired by this change.
+    Value: !Sub https://${AdminHttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  AdminHealthPath:
+    Condition: DeployAdminApi
+    Value: /health
+  # END DEMO ADMIN OUTPUTS
+  # BEGIN DEMO ANALYTICS OUTPUTS
+  AnalyticsCollectUrl:
+    Condition: DeployAnalytics
+    Description: Demo ingestion URL. The browser collector is not wired to this output.
+    Value: !Sub https://${AnalyticsHttpApi}.execute-api.${AWS::Region}.amazonaws.com/analytics/collect
+  # END DEMO ANALYTICS OUTPUTS

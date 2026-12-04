@@ -1,0 +1,36 @@
+{
+  "meta": {
+    "Arn": "arn:aws:iam::796174527529:policy/OccasionFunDemoApiGatewayStageTaggingPolicy",
+    "DefaultVersionId": "v1",
+    "AttachmentCount": 1
+  },
+  "document": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "AllowDemoHttpApiStageTagOnCreate",
+        "Effect": "Allow",
+        "Action": "apigateway:TagResource",
+        "Resource": "arn:aws:apigateway:eu-west-2::/apis/*/stages",
+        "Condition": {
+          "StringEquals": {
+            "aws:RequestedRegion": "eu-west-2"
+          }
+        }
+      },
+      {
+        "Sid": "DenyStageTagProtectedHttpApis",
+        "Effect": "Deny",
+        "Action": "apigateway:TagResource",
+        "Resource": [
+          "arn:aws:apigateway:eu-west-2::/apis/0e6zpkvbkj/stages",
+          "arn:aws:apigateway:eu-west-2::/apis/k20xd6a2pd/stages",
+          "arn:aws:apigateway:eu-west-2::/apis/5qzima7ctj/stages",
+          "arn:aws:apigateway:eu-west-2::/apis/wk0xtcqx64/stages",
+          "arn:aws:apigateway:eu-west-2::/apis/fj0bl5mtoa/stages",
+          "arn:aws:apigateway:eu-west-2::/apis/o907brax3b/stages"
+        ]
+      }
+    ]
+  }
+}

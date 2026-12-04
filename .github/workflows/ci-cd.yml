@@ -44,12 +44,20 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             infra/contact-api/package-lock.json
+            infra/admin/package-lock.json
+            infra/analytics/package-lock.json
 
       - name: Install frontend dependencies
         run: npm ci
 
       - name: Install contact API dependencies
         run: npm ci --prefix infra/contact-api
+
+      - name: Install admin API dependencies
+        run: npm ci --prefix infra/admin
+
+      - name: Install analytics ingestion dependencies
+        run: npm ci --prefix infra/analytics
 
       - name: Lint
         run: npm run lint
@@ -69,6 +77,15 @@ jobs:
       - name: Test contact API
         run: npm test --prefix infra/contact-api
 
+      - name: Typecheck admin API
+        run: npm run typecheck --prefix infra/admin
+
+      - name: Test admin API
+        run: npm test --prefix infra/admin
+
+      - name: Typecheck analytics ingestion
+        run: npm run typecheck --prefix infra/analytics
+
       - name: Install SAM CLI
         uses: aws-actions/setup-sam@f84ec7d548307efafe33230528756de3c5841a17 # v2
         with:
@@ -76,6 +93,18 @@ jobs:
 
       - name: Build contact API bundle
         run: npm run build --prefix infra/contact-api
+
+      - name: Build admin API bundle
+        run: npm run build --prefix infra/admin
+
+      - name: Stage the admin bundle beside the contact bundle
+        run: node scripts/stage-admin-bundle.mjs
+
+      - name: Build analytics ingestion bundle
+        run: npm run build --prefix infra/analytics
+
+      - name: Stage the analytics bundle beside the contact bundle
+        run: node scripts/stage-analytics-bundle.mjs
 
       - name: SAM validate
         working-directory: infra/contact-api
@@ -95,6 +124,38 @@ jobs:
         working-directory: infra/contact-api
         run: sam build --template template.demo.yaml
 
+      - name: Confirm demo analytics resources survive rendering and packaging
+        run: |
+          node scripts/assert-demo-analytics-template.mjs --template infra/contact-api/template.yaml
+          node scripts/assert-demo-analytics-template.mjs --template infra/contact-api/template.demo.yaml
+          node scripts/assert-demo-analytics-template.mjs --template infra/contact-api/.aws-sam/build/template.yaml
+          test -f infra/contact-api/admin-dist/handler.js
+          test -f infra/contact-api/admin-dist/mail.js
+          test -f infra/contact-api/admin-dist/send.js
+          test -f infra/contact-api/admin-dist/schedule.js
+          test -f infra/contact-api/admin-dist/unsubscribe.js
+          test -f infra/contact-api/.aws-sam/build/AdminApiFunction/handler.js
+          test -f infra/contact-api/.aws-sam/build/MarketingMailFunction/mail.js
+          grep -q "Handler: handler.api" infra/contact-api/.aws-sam/build/template.yaml
+          grep -q "Handler: mail.handler" infra/contact-api/.aws-sam/build/template.yaml
+          grep -q "api: () => api" infra/contact-api/.aws-sam/build/AdminApiFunction/handler.js
+          grep -q "handler: () => handler" infra/contact-api/.aws-sam/build/MarketingMailFunction/mail.js
+          if ! cmp -s infra/contact-api/admin-dist/handler.js infra/contact-api/.aws-sam/build/AdminApiFunction/handler.js; then
+            echo "Admin API artifact does not match the staged admin bundle."
+            exit 1
+          fi
+          if ! cmp -s infra/contact-api/admin-dist/mail.js infra/contact-api/.aws-sam/build/MarketingMailFunction/mail.js; then
+            echo "Marketing mail artifact does not match the staged mail bundle."
+            exit 1
+          fi
+          test -f infra/contact-api/analytics-dist/handler.js
+          test -f infra/contact-api/.aws-sam/build/AnalyticsIngestFunction/handler.js
+          if ! cmp -s infra/contact-api/analytics-dist/handler.js infra/contact-api/.aws-sam/build/AnalyticsIngestFunction/handler.js; then
+            echo "Analytics ingest artifact does not match the staged analytics bundle."
+            exit 1
+          fi
+          node scripts/assert-analytics-ingest-bundle.mjs --bundle infra/contact-api/.aws-sam/build/AnalyticsIngestFunction/handler.js
+
       - name: SAM validate retained demo permission template
         working-directory: infra/contact-api
         run: sam validate --lint --template demo-retry-permission.yaml
@@ -113,6 +174,16 @@ jobs:
         working-directory: infra/contact-api
         run: sam validate --lint --template template.production.yaml
 
+      - name: Confirm production rendering omits demo analytics
+        run: node scripts/assert-demo-analytics-template.mjs --production-template infra/contact-api/template.production.yaml
+
+      - name: Render production platform template
+        run: node scripts/render-platform-template.mjs --output infra/contact-api/template.platform.yaml
+
+      - name: SAM validate production platform template
+        working-directory: infra/contact-api
+        run: sam validate --lint --template template.platform.yaml
+
       - name: Upload rendered demo template
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -126,6 +197,14 @@ jobs:
         with:
           name: contact-production-template
           path: infra/contact-api/template.production.yaml
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload rendered production platform template
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: contact-platform-template
+          path: infra/contact-api/template.platform.yaml
           if-no-files-found: error
           retention-days: 1
 
@@ -184,6 +263,8 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             infra/contact-api/package-lock.json
+            infra/admin/package-lock.json
+            infra/analytics/package-lock.json
 
       - name: Disable Amplify auto-build on the demo branch
         env:
@@ -201,6 +282,18 @@ jobs:
       - name: Build contact API bundle
         run: npm run build --prefix infra/contact-api
 
+      - name: Install admin API dependencies
+        run: npm ci --prefix infra/admin
+
+      - name: Build admin API bundle
+        run: npm run build --prefix infra/admin
+
+      - name: Install analytics ingestion dependencies
+        run: npm ci --prefix infra/analytics
+
+      - name: Build analytics ingestion bundle
+        run: npm run build --prefix infra/analytics
+
       - name: Install SAM CLI
         uses: aws-actions/setup-sam@f84ec7d548307efafe33230528756de3c5841a17 # v2
         with:
@@ -212,6 +305,12 @@ jobs:
           name: contact-demo-template
           path: infra/contact-api
 
+      - name: Stage the admin bundle beside the contact bundle
+        run: node scripts/stage-admin-bundle.mjs
+
+      - name: Stage the analytics bundle beside the contact bundle
+        run: node scripts/stage-analytics-bundle.mjs
+
       - name: SAM build
         working-directory: infra/contact-api
         run: sam build --template template.demo.yaml
@@ -221,10 +320,50 @@ jobs:
         run: |
           test -f template.demo.yaml
           test -f .aws-sam/build/template.yaml
+          test -f dist/handler.js
+          test -f admin-dist/handler.js
+          test -f admin-dist/mail.js
+          test -f admin-dist/send.js
+          test -f admin-dist/schedule.js
+          test -f admin-dist/unsubscribe.js
+          test -f analytics-dist/handler.js
+          test -f .aws-sam/build/AdminApiFunction/handler.js
+          test -f .aws-sam/build/MarketingMailFunction/mail.js
+          grep -q "Handler: handler.api" .aws-sam/build/template.yaml
+          grep -q "Handler: mail.handler" .aws-sam/build/template.yaml
+          grep -q "api: () => api" .aws-sam/build/AdminApiFunction/handler.js
+          grep -q "handler: () => handler" .aws-sam/build/MarketingMailFunction/mail.js
+          if ! cmp -s admin-dist/handler.js .aws-sam/build/AdminApiFunction/handler.js; then
+            echo "Admin API artifact does not match the staged admin bundle."
+            exit 1
+          fi
+          if ! cmp -s admin-dist/mail.js .aws-sam/build/MarketingMailFunction/mail.js; then
+            echo "Marketing mail artifact does not match the staged mail bundle."
+            exit 1
+          fi
+          test -f analytics-measure-dist/measure.js
+          test -f .aws-sam/build/AnalyticsMeasureFunction/measure.js
+          test -f analytics-dist/handler.js
+          test -f .aws-sam/build/AnalyticsIngestFunction/handler.js
+          if ! cmp -s analytics-dist/handler.js .aws-sam/build/AnalyticsIngestFunction/handler.js; then
+            echo "Analytics ingest artifact does not match the staged analytics bundle."
+            exit 1
+          fi
+          node ../../scripts/assert-analytics-ingest-bundle.mjs --bundle .aws-sam/build/AnalyticsIngestFunction/handler.js
+          if grep -F "s3://aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27/demo/087bcd8fc88fe771071d57216dbbe448" .aws-sam/build/template.yaml; then
+            echo "Demo package still pins the retired analytics collector object."
+            exit 1
+          fi
+          if cmp -s dist/handler.js admin-dist/handler.js; then
+            echo "Contact and admin Lambda bundles are the same file."
+            exit 1
+          fi
           if grep -q "ContactRetryFunctionRetrySchedulePermission:" .aws-sam/build/template.yaml; then
             echo "Demo deployment package declares the retained retry permission."
             exit 1
           fi
+          node ../../scripts/assert-demo-analytics-template.mjs --template template.demo.yaml
+          node ../../scripts/assert-demo-analytics-template.mjs --template .aws-sam/build/template.yaml
 
       - name: Write demo parameters
         run: |
@@ -232,6 +371,8 @@ jobs:
           Environment: demo
           SmtpSecretArn: arn:aws:secretsmanager:eu-west-2:796174527529:secret:occasionfun-co-uk/contact/smtp-32Px2G
           AllowedOrigins: "https://occasionfun.co.uk,https://www.occasionfun.co.uk,https://d2oib89bmco9su.amplifyapp.com,https://demo.d2oib89bmco9su.amplifyapp.com"
+          AdminDeploymentPhase: api
+          AnalyticsDeployment: enabled
           EOF
 
       - name: Update the existing demo stack
@@ -263,9 +404,202 @@ jobs:
           AWS_REGION: eu-west-2
         run: node scripts/amplify-demo-release.mjs release
 
+  hold-production-amplify:
+    name: hold production amplify
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout the validated commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Configure the production Amplify publisher
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: eu-west-2
+
+      - name: Stop Amplify from publishing main before the backend is ready
+        env:
+          AMPLIFY_APP_ID: d2oib89bmco9su
+          AMPLIFY_BRANCH: main
+          AWS_REGION: eu-west-2
+        run: node scripts/amplify-demo-release.mjs production-disable-auto-build
+
+  deploy-production-platform:
+    name: deploy production platform
+    needs: [validate, hold-production-amplify]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    env:
+      AWS_REGION: eu-west-2
+      AWS_DEFAULT_REGION: eu-west-2
+    outputs:
+      admin_api: ${{ steps.platform.outputs.admin_api }}
+      collect_url: ${{ steps.platform.outputs.collect_url }}
+      marketing_public_api: ${{ steps.platform.outputs.marketing_public_api }}
+      user_pool_id: ${{ steps.platform.outputs.user_pool_id }}
+      user_pool_client_id: ${{ steps.platform.outputs.user_pool_client_id }}
+    steps:
+      - name: Checkout the validated commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Require production reviewer protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if response="$(gh api --include "repos/${GITHUB_REPOSITORY}/environments/production" 2>&1)"; then
+            gh_status=0
+          else
+            gh_status=$?
+          fi
+          printf '%s\n' "$response"
+          http="$(printf '%s\n' "$response" | awk '/^HTTP\//{ code=$2 } END { print code }')"
+          if [ "$gh_status" -ne 0 ] || [ "$http" != "200" ]; then
+            echo "Could not verify the production GitHub Environment. Deployment stopped."
+            exit 1
+          fi
+          body="$(printf '%s\n' "$response" | awk 'BEGIN { body=0 } body { print } /^[\r]*$/ { body=1 }')"
+          reviewers="$(printf '%s' "$body" | jq '[.protection_rules[]? | select(.type=="required_reviewers")] | length')"
+          if [ "$reviewers" -lt 1 ]; then
+            echo "The production environment exists, but it has no required reviewer rule."
+            exit 1
+          fi
+
+      - name: Configure production AWS credentials
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: eu-west-2
+
+      - name: Require the OccasionFun account
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          if [ "$account" != "796174527529" ]; then
+            echo "AWS account does not match the OccasionFun account."
+            exit 1
+          fi
+
+      - name: Install SAM CLI
+        uses: aws-actions/setup-sam@f84ec7d548307efafe33230528756de3c5841a17 # v2
+        with:
+          use-installer: true
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            infra/contact-api/package-lock.json
+            infra/admin/package-lock.json
+            infra/analytics/package-lock.json
+
+      - name: Install contact, admin, and analytics dependencies
+        run: |
+          npm ci --prefix infra/contact-api
+          npm ci --prefix infra/admin
+          npm ci --prefix infra/analytics
+
+      - name: Build admin and analytics bundles
+        run: |
+          npm run build --prefix infra/admin
+          npm run build --prefix infra/analytics
+          node scripts/stage-admin-bundle.mjs
+          node scripts/stage-analytics-bundle.mjs
+
+      - name: Download the validated platform template
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: contact-platform-template
+          path: infra/contact-api
+
+      - name: SAM build the platform template
+        working-directory: infra/contact-api
+        run: sam build --template template.platform.yaml
+
+      - name: Write platform parameters
+        run: |
+          cat > "$RUNNER_TEMP/platform-parameters.yaml" <<'EOF'
+          Environment: prod
+          SmtpSecretArn: arn:aws:secretsmanager:eu-west-2:796174527529:secret:occasionfun-co-uk/contact/smtp-32Px2G
+          LeadsTableName: occasionfun-co-uk-prod-leads
+          LeadsTableArn: arn:aws:dynamodb:eu-west-2:796174527529:table/occasionfun-co-uk-prod-leads
+          EOF
+
+      - name: Create or update the production platform stack
+        run: |
+          bash scripts/deploy-contact-stack.sh \
+            --environment platform \
+            --stack-name occasionfun-co-uk-prod-platform \
+            --role-arn arn:aws:iam::796174527529:role/occasionfun-cloudformation-production-platform \
+            --parameters-file "$RUNNER_TEMP/platform-parameters.yaml" \
+            --allow-create true \
+            --expected-table occasionfun-co-uk-prod-leads \
+            --expected-contact-function occasionfun-co-uk-prod-contact \
+            --expected-retry-function occasionfun-co-uk-prod-contact-retry \
+            --expected-contact-log-group /aws/lambda/occasionfun-co-uk-prod-contact \
+            --expected-retry-log-group /aws/lambda/occasionfun-co-uk-prod-contact-retry
+
+      - name: Validate Cognito and the admin API
+        id: platform
+        run: |
+          outputs() { aws cloudformation describe-stacks --stack-name occasionfun-co-uk-prod-platform --region eu-west-2 --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+          pool="$(outputs UserPoolId)"
+          client="$(outputs UserPoolClientId)"
+          admin="$(outputs AdminApiBaseUrl)"
+          collect="$(outputs AnalyticsCollectUrl)"
+          public="$(outputs MarketingPublicApiUrl)"
+          if [ "$pool" = "eu-west-2_Pw5MnHIuu" ] || [ "$client" = "2coqaaar11pbtkrmqb7geprem9" ]; then
+            echo "Production is pointing at the demo user pool."
+            exit 1
+          fi
+          if [ -z "$public" ] || [ "$public" = "None" ]; then
+            echo "Production marketing public API URL is missing."
+            exit 1
+          fi
+          if printf '%s' "$admin$collect$public" | grep -q -e 0yjlr5feea -e aemswyltyc -e 0e6zpkvbkj -e ccye2r23v3; then
+            echo "Production is pointing at a demo API."
+            exit 1
+          fi
+          code="$(curl -s -o /dev/null -w '%{http_code}' "$admin/health")"
+          if [ "$code" != "401" ]; then
+            echo "Admin health without a token returned HTTP ${code}."
+            exit 1
+          fi
+          echo "admin_api=$admin" >> "$GITHUB_OUTPUT"
+          echo "collect_url=$collect" >> "$GITHUB_OUTPUT"
+          echo "marketing_public_api=$public" >> "$GITHUB_OUTPUT"
+          echo "user_pool_id=$pool" >> "$GITHUB_OUTPUT"
+          echo "user_pool_client_id=$client" >> "$GITHUB_OUTPUT"
+
   deploy-production:
     name: deploy production
-    needs: validate
+    needs: [validate, deploy-production-platform]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: production
@@ -377,6 +711,10 @@ jobs:
             echo "Production deployment package declares the retained retry permission."
             exit 1
           fi
+          if grep -q "AdminUserPool:" .aws-sam/build/template.yaml; then
+            echo "Production deployment package contains demo admin resources."
+            exit 1
+          fi
 
       - name: Write production parameters
         run: |
@@ -386,26 +724,104 @@ jobs:
           AllowedOrigins: "https://occasionfun.co.uk,https://www.occasionfun.co.uk"
           EOF
 
-      - name: Create or update the production stack
+      - name: Update the existing production contact stack
         run: |
           bash scripts/deploy-contact-stack.sh \
             --environment prod \
             --stack-name occasionfun-co-uk-prod-contact \
             --role-arn arn:aws:iam::796174527529:role/occasionfun-cloudformation-production \
             --parameters-file "$RUNNER_TEMP/contact-parameters.yaml" \
-            --allow-create true \
+            --allow-create false \
             --expected-table occasionfun-co-uk-prod-leads \
             --expected-contact-function occasionfun-co-uk-prod-contact \
             --expected-retry-function occasionfun-co-uk-prod-contact-retry \
             --expected-contact-log-group /aws/lambda/occasionfun-co-uk-prod-contact \
-            --expected-retry-log-group /aws/lambda/occasionfun-co-uk-prod-contact-retry
+            --expected-retry-log-group /aws/lambda/occasionfun-co-uk-prod-contact-retry \
+            --expected-api-id k20xd6a2pd \
+            --expected-endpoint https://k20xd6a2pd.execute-api.eu-west-2.amazonaws.com/contact
 
-      - name: Leave production hosting unchanged
+      - name: Validate chatbot routes
         run: |
-          echo "Production Amplify deployment is disabled."
-          echo "This job does not call Amplify, publish the site, or change DNS."
-          echo "Remaining setup is documented in DEPLOYMENT.md."
-          echo "::notice::Production frontend deployment is disabled."
+          body="$(mktemp)"
+          code="$(curl -s -o "$body" -w '%{http_code}' -X POST https://k20xd6a2pd.execute-api.eu-west-2.amazonaws.com/chat/start -H 'content-type: application/json' --data '{}')"
+          if [ "$code" != "400" ] || ! grep -q '"error":"invalid_visitor"' "$body" || grep -q '"token":' "$body"; then
+            echo "Production chat start returned HTTP ${code} and did not reject an empty visitor."
+            exit 1
+          fi
+          worker="$(aws cloudformation describe-stack-resource --stack-name occasionfun-co-uk-prod-platform --logical-resource-id ChatEmailWorkerFunction --region eu-west-2 --query StackResourceDetail.PhysicalResourceId --output text)"
+          if [ "$worker" != "occasionfun-co-uk-prod-chat-email" ]; then
+            echo "Production chat email worker is missing."
+            exit 1
+          fi
+
+      - name: Leave frontend publishing to the next job
+        run: |
+          echo "This contact job does not publish the Amplify site."
+          echo "The publish job sets Amplify variables and starts the release after this stack is ready."
+
+  publish-production:
+    name: publish production
+    needs:
+      - deploy-production
+      - deploy-production-platform
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      AWS_REGION: eu-west-2
+      AWS_DEFAULT_REGION: eu-west-2
+    outputs:
+      admin_api: ${{ needs.deploy-production-platform.outputs.admin_api }}
+      collect_url: ${{ needs.deploy-production-platform.outputs.collect_url }}
+      marketing_public_api: ${{ needs.deploy-production-platform.outputs.marketing_public_api }}
+    steps:
+      - name: Checkout the validated commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Configure the production Amplify publisher
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: eu-west-2
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Configure production Amplify variables
+        env:
+          USER_POOL_ID: ${{ needs.deploy-production-platform.outputs.user_pool_id }}
+          USER_POOL_CLIENT_ID: ${{ needs.deploy-production-platform.outputs.user_pool_client_id }}
+          ADMIN_API: ${{ needs.deploy-production-platform.outputs.admin_api }}
+          COLLECT_URL: ${{ needs.deploy-production-platform.outputs.collect_url }}
+          MARKETING_PUBLIC_API: ${{ needs.deploy-production-platform.outputs.marketing_public_api }}
+        run: |
+          if printf '%s' "$USER_POOL_ID$ADMIN_API$COLLECT_URL$MARKETING_PUBLIC_API" | grep -q -e eu-west-2_Pw5MnHIuu -e 0yjlr5feea -e aemswyltyc -e 0e6zpkvbkj -e ccye2r23v3; then
+            echo "Refusing to publish demo identifiers on the production branch."
+            exit 1
+          fi
+          aws amplify update-branch \
+            --app-id d2oib89bmco9su \
+            --branch-name main \
+            --region eu-west-2 \
+            --environment-variables \
+              "NEXT_PUBLIC_CONTACT_ENDPOINT=https://k20xd6a2pd.execute-api.eu-west-2.amazonaws.com/contact,NEXT_PUBLIC_SITE_URL=https://occasionfun.co.uk,NEXT_PUBLIC_ANALYTICS_COLLECT_URL=${COLLECT_URL},NEXT_PUBLIC_COGNITO_REGION=eu-west-2,NEXT_PUBLIC_COGNITO_POOL_ID=${USER_POOL_ID},NEXT_PUBLIC_COGNITO_CLIENT_ID=${USER_POOL_CLIENT_ID},NEXT_PUBLIC_ADMIN_API_BASE=${ADMIN_API}"
+
+      - name: Publish this commit on the production branch
+        env:
+          AMPLIFY_APP_ID: d2oib89bmco9su
+          AMPLIFY_BRANCH: main
+          AWS_REGION: eu-west-2
+        run: node scripts/amplify-demo-release.mjs production-release
 
   smoke-test:
     name: smoke test
@@ -432,3 +848,32 @@ jobs:
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
         run: node scripts/smoke-demo.mjs
+
+  production-smoke:
+    name: production smoke test
+    needs: publish-production
+    if: success()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the published commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Check the production site, chat, and admin API
+        env:
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+          ADMIN_API_BASE: ${{ needs.publish-production.outputs.admin_api }}
+          ANALYTICS_COLLECT_URL: ${{ needs.publish-production.outputs.collect_url }}
+          MARKETING_PUBLIC_API_BASE: ${{ needs.publish-production.outputs.marketing_public_api }}
+        run: node scripts/smoke-production.mjs

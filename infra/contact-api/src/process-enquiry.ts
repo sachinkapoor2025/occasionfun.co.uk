@@ -24,9 +24,12 @@ export type NotificationStatus = "pending" | "sending" | "sent" | "failed";
 export type ContactHttpEvent = {
   body?: string | null;
   isBase64Encoded?: boolean;
+  rawPath?: string;
   headers?: Record<string, string | undefined>;
+  queryStringParameters?: Record<string, string | undefined>;
   requestContext?: {
-    http?: { method?: string };
+    http?: { method?: string; path?: string };
+    requestId?: string;
   };
 };
 

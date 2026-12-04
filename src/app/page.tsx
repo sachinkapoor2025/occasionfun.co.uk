@@ -253,14 +253,21 @@ export default function HomePage() {
           >
             technology partner
           </Link>{" "}
-          page, and the company background is on{" "}
+          page, the company background is on{" "}
           <Link
             href="/about"
             className="font-semibold text-accent hover:text-accent-hover"
           >
             About
           </Link>
-          .
+          , and the people are introduced on{" "}
+          <Link
+            href="/team"
+            className="font-semibold text-accent hover:text-accent-hover"
+          >
+            the team
+          </Link>{" "}
+          page.
         </p>
       </Section>
 

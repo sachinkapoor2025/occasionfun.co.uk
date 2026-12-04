@@ -1,0 +1,1368 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "OccasionFun.co.uk contact API. API Gateway, Lambda, DynamoDB and an existing cPanel SMTP secret in eu-west-2. No SES. DynamoDB TTL deletion is asynchronous and can take up to a few days after expiresAt. The sending lock does not make SMTP exactly-once: if the server accepts a message and the function stops before marking the row sent, a later recovery can send it again. Deploy demo as stack occasionfun-co-uk-contact and production as a separate stack, occasionfun-co-uk-prod-contact. Each stack creates its own API Gateway, Lambdas, log groups and DynamoDB table. Both stacks use the existing SMTP secret and do not create another one.\n",
+  "Parameters": {
+    "Environment": {
+      "Type": "String",
+      "Default": "demo",
+      "AllowedValues": [
+        "demo",
+        "prod"
+      ],
+      "Description": "demo keeps the existing physical names in stack occasionfun-co-uk-contact. prod uses separate physical names in stack occasionfun-co-uk-prod-contact.\n"
+    },
+    "SmtpSecretArn": {
+      "Type": "String",
+      "Description": "ARN of the existing secret occasionfun-co-uk/contact/smtp. JSON keys are hostname, port, username and password. This stack does not create or update that secret. Demo and production both receive this same secret.\n",
+      "AllowedPattern": "^arn:aws:secretsmanager:eu-west-2:[0-9]{12}:secret:occasionfun-co-uk/contact/smtp-.+$"
+    },
+    "AllowedOrigins": {
+      "Type": "CommaDelimitedList",
+      "AllowedPattern": "^https://[A-Za-z0-9.-]+$",
+      "Description": "Required. Exact https origins for this deployment only. Pass the demo origins for the demo stack and the production origins for the production stack. Do not combine those lists and do not use a wildcard. When updating the existing demo stack, pass the origins already configured on that API so its CORS configuration is preserved.\n"
+    },
+    "AdminDeploymentPhase": {
+      "Type": "String",
+      "Default": "none",
+      "AllowedValues": [
+        "none",
+        "identity",
+        "api"
+      ],
+      "Description": "Demo contact stack only. none adds no admin resources. identity creates the pool, client, and group with deletion protection inactive. api sets deletion protection active and creates the protected admin API. Do not pass this parameter to production.\n"
+    }
+  },
+  "Outputs": {
+    "ContactEndpoint": {
+      "Description": "Set as NEXT_PUBLIC_CONTACT_ENDPOINT, then rebuild the static site.",
+      "Value": {
+        "Fn::Sub": "https://${ContactHttpApi}.execute-api.${AWS::Region}.amazonaws.com/contact"
+      }
+    },
+    "LeadsTableName": {
+      "Value": {
+        "Ref": "LeadsTable"
+      }
+    },
+    "SmtpSecretArn": {
+      "Value": {
+        "Ref": "SmtpSecretArn"
+      }
+    },
+    "DeploymentEnvironment": {
+      "Value": {
+        "Ref": "Environment"
+      }
+    },
+    "UserPoolId": {
+      "Condition": "DeployAdminIdentity",
+      "Value": {
+        "Ref": "AdminUserPool"
+      }
+    },
+    "UserPoolClientId": {
+      "Condition": "DeployAdminIdentity",
+      "Value": {
+        "Ref": "AdminUserPoolClient"
+      }
+    },
+    "AdminApiBaseUrl": {
+      "Condition": "DeployAdminApi",
+      "Description": "Later value for NEXT_PUBLIC_ADMIN_API_BASE. Not wired by this change.",
+      "Value": {
+        "Fn::Sub": "https://${AdminHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+      }
+    },
+    "AdminHealthPath": {
+      "Condition": "DeployAdminApi",
+      "Value": "/health"
+    }
+  },
+  "Resources": {
+    "LeadsTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": "occasionfun-co-uk-leads",
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "idempotencyKey",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "notificationStatus",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "notificationDueAt",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "idempotencyKey",
+            "KeyType": "HASH"
+          }
+        ],
+        "GlobalSecondaryIndexes": [
+          {
+            "IndexName": "notification-due",
+            "KeySchema": [
+              {
+                "AttributeName": "notificationStatus",
+                "KeyType": "HASH"
+              },
+              {
+                "AttributeName": "notificationDueAt",
+                "KeyType": "RANGE"
+              }
+            ],
+            "Projection": {
+              "ProjectionType": "ALL"
+            }
+          }
+        ],
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true
+        },
+        "SSESpecification": {
+          "SSEEnabled": true
+        },
+        "TimeToLiveSpecification": {
+          "AttributeName": "expiresAt",
+          "Enabled": true
+        }
+      },
+      "Metadata": {
+        "SamResourceId": "LeadsTable"
+      }
+    },
+    "ContactLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/occasionfun-co-uk-contact",
+        "RetentionInDays": 30
+      },
+      "Metadata": {
+        "SamResourceId": "ContactLogGroup"
+      }
+    },
+    "ContactRetryLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/occasionfun-co-uk-contact-retry",
+        "RetentionInDays": 30
+      },
+      "Metadata": {
+        "SamResourceId": "ContactRetryLogGroup"
+      }
+    },
+    "ContactRetryFunctionRetrySchedule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Description": "Retry pending OccasionFun.co.uk contact notifications.",
+        "ScheduleExpression": "rate(5 minutes)",
+        "Targets": [
+          {
+            "Arn": {
+              "Fn::GetAtt": [
+                "ContactRetryFunction",
+                "Arn"
+              ]
+            },
+            "Id": "ContactRetryFunctionRetryScheduleLambdaTarget"
+          }
+        ]
+      },
+      "Metadata": {
+        "SamResourceId": "ContactRetryFunctionRetrySchedule"
+      }
+    },
+    "AdminUserPool": {
+      "Type": "AWS::Cognito::UserPool",
+      "Condition": "DeployAdminIdentity",
+      "DeletionPolicy": "Delete",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "UserPoolName": "occasionfun-co-uk-demo-users",
+        "DeletionProtection": {
+          "Fn::If": [
+            "IsAdminApiPhase",
+            "ACTIVE",
+            "INACTIVE"
+          ]
+        },
+        "UserPoolTier": "ESSENTIALS",
+        "UsernameAttributes": [
+          "email"
+        ],
+        "AutoVerifiedAttributes": [
+          "email"
+        ],
+        "AdminCreateUserConfig": {
+          "AllowAdminCreateUserOnly": false
+        },
+        "AccountRecoverySetting": {
+          "RecoveryMechanisms": [
+            {
+              "Name": "verified_email",
+              "Priority": 1
+            }
+          ]
+        },
+        "Policies": {
+          "PasswordPolicy": {
+            "MinimumLength": 8,
+            "RequireUppercase": true,
+            "RequireLowercase": true,
+            "RequireNumbers": true,
+            "RequireSymbols": true
+          }
+        },
+        "MfaConfiguration": "OFF"
+      },
+      "Metadata": {
+        "SamResourceId": "AdminUserPool"
+      }
+    },
+    "AdminUserPoolClient": {
+      "Type": "AWS::Cognito::UserPoolClient",
+      "Condition": "DeployAdminIdentity",
+      "DeletionPolicy": "Delete",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "ClientName": "occasionfun-co-uk-demo-admin-web",
+        "UserPoolId": {
+          "Ref": "AdminUserPool"
+        },
+        "GenerateSecret": false,
+        "PreventUserExistenceErrors": "ENABLED",
+        "AllowedOAuthFlowsUserPoolClient": false,
+        "ExplicitAuthFlows": [
+          "ALLOW_USER_SRP_AUTH"
+        ],
+        "AccessTokenValidity": 15,
+        "IdTokenValidity": 15,
+        "RefreshTokenValidity": 12,
+        "TokenValidityUnits": {
+          "AccessToken": "minutes",
+          "IdToken": "minutes",
+          "RefreshToken": "hours"
+        },
+        "RefreshTokenRotation": {
+          "Feature": "ENABLED",
+          "RetryGracePeriodSeconds": 0
+        }
+      },
+      "Metadata": {
+        "SamResourceId": "AdminUserPoolClient"
+      }
+    },
+    "AdminGroup": {
+      "Type": "AWS::Cognito::UserPoolGroup",
+      "Condition": "DeployAdminIdentity",
+      "DeletionPolicy": "Delete",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "GroupName": "admin",
+        "UserPoolId": {
+          "Ref": "AdminUserPool"
+        },
+        "Description": "Dashboard access. Change membership in the Cognito console."
+      },
+      "Metadata": {
+        "SamResourceId": "AdminGroup"
+      }
+    },
+    "AdminAuthorizerLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/occasionfun-co-uk-demo-admin-authorizer",
+        "RetentionInDays": 30
+      },
+      "Metadata": {
+        "SamResourceId": "AdminAuthorizerLogGroup"
+      }
+    },
+    "AdminApiLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/occasionfun-co-uk-demo-admin-api",
+        "RetentionInDays": 30
+      },
+      "Metadata": {
+        "SamResourceId": "AdminApiLogGroup"
+      }
+    },
+    "AdminAuthorizerRole": {
+      "Type": "AWS::IAM::Role",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "RoleName": "occasionfun-co-uk-demo-admin-authorizer",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "own-log-group",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "${AdminAuthorizerLogGroup.Arn}:*"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "Metadata": {
+        "SamResourceId": "AdminAuthorizerRole"
+      }
+    },
+    "AdminApiRole": {
+      "Type": "AWS::IAM::Role",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "RoleName": "occasionfun-co-uk-demo-admin-api",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "own-log-group",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "${AdminApiLogGroup.Arn}:*"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "PolicyName": "existing-leads-enquiries",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:Query"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "${LeadsTable.Arn}/index/notification-due"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:UpdateItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "LeadsTable",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "Metadata": {
+        "SamResourceId": "AdminApiRole"
+      }
+    },
+    "AdminAuthorizerInvokePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "AdminAuthorizerFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/authorizers/*"
+        }
+      },
+      "Metadata": {
+        "SamResourceId": "AdminAuthorizerInvokePermission"
+      }
+    },
+    "AdminApiInvokePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "AdminApiFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/health"
+        }
+      },
+      "Metadata": {
+        "SamResourceId": "AdminApiInvokePermission"
+      }
+    },
+    "AdminEnquiryListInvokePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "AdminApiFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/enquiries"
+        }
+      },
+      "Metadata": {
+        "SamResourceId": "AdminEnquiryListInvokePermission"
+      }
+    },
+    "AdminEnquirySummaryInvokePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "AdminApiFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/enquiries/summary"
+        }
+      },
+      "Metadata": {
+        "SamResourceId": "AdminEnquirySummaryInvokePermission"
+      }
+    },
+    "AdminEnquiryReadInvokePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "AdminApiFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/GET/enquiries/*"
+        }
+      },
+      "Metadata": {
+        "SamResourceId": "AdminEnquiryReadInvokePermission"
+      }
+    },
+    "AdminEnquiryReviewInvokePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "AdminApiFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceAccount": {
+          "Ref": "AWS::AccountId"
+        },
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${AdminHttpApi}/$default/PATCH/enquiries/*"
+        }
+      },
+      "Metadata": {
+        "SamResourceId": "AdminEnquiryReviewInvokePermission"
+      }
+    },
+    "ContactFunction": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": "ContactLogGroup",
+      "Metadata": {
+        "SamResourceId": "ContactFunction"
+      },
+      "Properties": {
+        "Code": {
+          "S3Bucket": "aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27",
+          "S3Key": "demo/ecc327dbada1df58149577d3cb3fe605"
+        },
+        "Description": "Validates and stores OccasionFun.co.uk enquiries, then claims one SMTP send.",
+        "FunctionName": "occasionfun-co-uk-contact",
+        "Handler": "handler.handler",
+        "MemorySize": 256,
+        "Role": {
+          "Fn::GetAtt": [
+            "ContactFunctionRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "nodejs24.x",
+        "Timeout": 30,
+        "Environment": {
+          "Variables": {
+            "LEADS_TABLE_NAME": {
+              "Ref": "LeadsTable"
+            },
+            "SMTP_SECRET_ARN": {
+              "Ref": "SmtpSecretArn"
+            },
+            "SMTP_FROM": "enquiries@occasionfun.co.uk",
+            "SMTP_TO": "dgv@mydgv.com,priya.yadav@mydgv.com,nitin.bhatt@mydgv.com,prashant@occasionfun.co.uk,bids@occasionfun.co.uk",
+            "NOTIFICATION_SUBJECT_PREFIX": {
+              "Fn::If": [
+                "IsProduction",
+                "[PROD]",
+                "[DEMO]"
+              ]
+            },
+            "LEAD_RETENTION_DAYS": "365"
+          }
+        },
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ],
+        "Architectures": [
+          "arm64"
+        ]
+      }
+    },
+    "ContactFunctionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Policies": [
+          {
+            "PolicyName": "ContactFunctionRolePolicy0",
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:PutItem",
+                    "dynamodb:GetItem",
+                    "dynamodb:UpdateItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "LeadsTable",
+                      "Arn"
+                    ]
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "secretsmanager:GetSecretValue"
+                  ],
+                  "Resource": {
+                    "Ref": "SmtpSecretArn"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      }
+    },
+    "ContactFunctionPostContactPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "ContactFunction"
+        },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": [
+            "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${__ApiId__}/${__Stage__}/POST/contact",
+            {
+              "__ApiId__": {
+                "Ref": "ContactHttpApi"
+              },
+              "__Stage__": "*"
+            }
+          ]
+        }
+      }
+    },
+    "ContactRetryFunction": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": "ContactRetryLogGroup",
+      "Metadata": {
+        "SamResourceId": "ContactRetryFunction"
+      },
+      "Properties": {
+        "Code": {
+          "S3Bucket": "aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27",
+          "S3Key": "demo/ecc327dbada1df58149577d3cb3fe605"
+        },
+        "Description": "Claims due or abandoned OccasionFun.co.uk notification locks and sends pending mail.",
+        "FunctionName": "occasionfun-co-uk-contact-retry",
+        "Handler": "handler.retryHandler",
+        "MemorySize": 256,
+        "Role": {
+          "Fn::GetAtt": [
+            "ContactRetryFunctionRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "nodejs24.x",
+        "Timeout": 60,
+        "Environment": {
+          "Variables": {
+            "LEADS_TABLE_NAME": {
+              "Ref": "LeadsTable"
+            },
+            "SMTP_SECRET_ARN": {
+              "Ref": "SmtpSecretArn"
+            },
+            "SMTP_FROM": "enquiries@occasionfun.co.uk",
+            "SMTP_TO": "dgv@mydgv.com,priya.yadav@mydgv.com,nitin.bhatt@mydgv.com,prashant@occasionfun.co.uk,bids@occasionfun.co.uk",
+            "NOTIFICATION_SUBJECT_PREFIX": {
+              "Fn::If": [
+                "IsProduction",
+                "[PROD]",
+                "[DEMO]"
+              ]
+            },
+            "LEAD_RETENTION_DAYS": "365"
+          }
+        },
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ],
+        "Architectures": [
+          "arm64"
+        ]
+      }
+    },
+    "ContactRetryFunctionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole"
+              ],
+              "Effect": "Allow",
+              "Principal": {
+                "Service": [
+                  "lambda.amazonaws.com"
+                ]
+              }
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+        ],
+        "Policies": [
+          {
+            "PolicyName": "ContactRetryFunctionRolePolicy0",
+            "PolicyDocument": {
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:UpdateItem",
+                    "dynamodb:Query"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::GetAtt": [
+                        "LeadsTable",
+                        "Arn"
+                      ]
+                    },
+                    {
+                      "Fn::Sub": "${LeadsTable.Arn}/index/notification-due"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "secretsmanager:GetSecretValue"
+                  ],
+                  "Resource": {
+                    "Ref": "SmtpSecretArn"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ]
+      }
+    },
+    "AdminAuthorizerFunction": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": "AdminAuthorizerLogGroup",
+      "Condition": "DeployAdminApi",
+      "Metadata": {
+        "SamResourceId": "AdminAuthorizerFunction"
+      },
+      "Properties": {
+        "Code": {
+          "S3Bucket": "aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27",
+          "S3Key": "demo/d0f5e599156e22e51d171347bb3a01cb"
+        },
+        "Description": "Verifies Cognito access tokens for the demo admin API.",
+        "FunctionName": "occasionfun-co-uk-demo-admin-authorizer",
+        "Handler": "handler.authorizer",
+        "MemorySize": 256,
+        "Role": {
+          "Fn::GetAtt": [
+            "AdminAuthorizerRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "nodejs22.x",
+        "Timeout": 5,
+        "Environment": {
+          "Variables": {
+            "ENVIRONMENT": {
+              "Ref": "Environment"
+            },
+            "COGNITO_REGION": {
+              "Ref": "AWS::Region"
+            },
+            "COGNITO_USER_POOL_ID": {
+              "Ref": "AdminUserPool"
+            },
+            "COGNITO_CLIENT_ID": {
+              "Ref": "AdminUserPoolClient"
+            }
+          }
+        },
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ],
+        "Architectures": [
+          "arm64"
+        ]
+      }
+    },
+    "AdminApiFunction": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": "AdminApiLogGroup",
+      "Condition": "DeployAdminApi",
+      "Metadata": {
+        "SamResourceId": "AdminApiFunction"
+      },
+      "Properties": {
+        "Code": {
+          "S3Bucket": "aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27",
+          "S3Key": "demo/d0f5e599156e22e51d171347bb3a01cb"
+        },
+        "Description": "Protected demo admin routes for health and enquiries.",
+        "FunctionName": "occasionfun-co-uk-demo-admin-api",
+        "Handler": "handler.api",
+        "MemorySize": 256,
+        "Role": {
+          "Fn::GetAtt": [
+            "AdminApiRole",
+            "Arn"
+          ]
+        },
+        "Runtime": "nodejs24.x",
+        "Timeout": 15,
+        "Environment": {
+          "Variables": {
+            "ENVIRONMENT": {
+              "Ref": "Environment"
+            },
+            "COGNITO_REGION": {
+              "Ref": "AWS::Region"
+            },
+            "COGNITO_USER_POOL_ID": {
+              "Ref": "AdminUserPool"
+            },
+            "COGNITO_CLIENT_ID": {
+              "Ref": "AdminUserPoolClient"
+            },
+            "LEADS_TABLE_NAME": {
+              "Ref": "LeadsTable"
+            }
+          }
+        },
+        "Tags": [
+          {
+            "Key": "lambda:createdBy",
+            "Value": "SAM"
+          }
+        ],
+        "Architectures": [
+          "arm64"
+        ]
+      }
+    },
+    "ContactHttpApi": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Metadata": {
+        "SamResourceId": "ContactHttpApi"
+      },
+      "Properties": {
+        "Body": {
+          "info": {
+            "version": "1.0",
+            "title": {
+              "Ref": "AWS::StackName"
+            }
+          },
+          "paths": {
+            "/contact": {
+              "post": {
+                "x-amazon-apigateway-integration": {
+                  "httpMethod": "POST",
+                  "type": "aws_proxy",
+                  "uri": {
+                    "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ContactFunction.Arn}/invocations"
+                  },
+                  "payloadFormatVersion": "2.0"
+                },
+                "responses": {}
+              }
+            }
+          },
+          "x-amazon-apigateway-cors": {
+            "allowOrigins": [
+              "https://occasionfun.co.uk",
+              "https://www.occasionfun.co.uk",
+              "https://d2oib89bmco9su.amplifyapp.com",
+              "https://demo.d2oib89bmco9su.amplifyapp.com"
+            ],
+            "allowHeaders": [
+              "content-type"
+            ],
+            "allowMethods": [
+              "POST",
+              "OPTIONS"
+            ],
+            "maxAge": 600
+          },
+          "openapi": "3.0.1",
+          "tags": [
+            {
+              "name": "httpapi:createdBy",
+              "x-amazon-apigateway-tag-value": "SAM"
+            }
+          ]
+        }
+      }
+    },
+    "ContactHttpApiApiGatewayDefaultStage": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "Properties": {
+        "DefaultRouteSettings": {
+          "ThrottlingBurstLimit": 10,
+          "ThrottlingRateLimit": 5,
+          "DetailedMetricsEnabled": true
+        },
+        "ApiId": {
+          "Ref": "ContactHttpApi"
+        },
+        "StageName": "$default",
+        "Tags": {
+          "httpapi:createdBy": "SAM"
+        },
+        "AutoDeploy": true
+      }
+    },
+    "AdminHttpApi": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Condition": "DeployAdminApi",
+      "Metadata": {
+        "SamResourceId": "AdminHttpApi"
+      },
+      "Properties": {
+        "Body": {
+          "openapi": "3.0.1",
+          "info": {
+            "title": "OccasionFun demo admin API",
+            "version": "1.0"
+          },
+          "security": [
+            {
+              "AdminAccessTokenAuthorizer": []
+            }
+          ],
+          "paths": {
+            "/health": {
+              "get": {
+                "security": [
+                  {
+                    "AdminAccessTokenAuthorizer": []
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "payloadFormatVersion": "2.0",
+                  "type": "aws_proxy",
+                  "httpMethod": "POST",
+                  "uri": {
+                    "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations"
+                  },
+                  "timeoutInMillis": 15000
+                }
+              }
+            },
+            "/enquiries": {
+              "get": {
+                "security": [
+                  {
+                    "AdminAccessTokenAuthorizer": []
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "payloadFormatVersion": "2.0",
+                  "type": "aws_proxy",
+                  "httpMethod": "POST",
+                  "uri": {
+                    "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations"
+                  },
+                  "timeoutInMillis": 15000
+                }
+              }
+            },
+            "/enquiries/summary": {
+              "get": {
+                "security": [
+                  {
+                    "AdminAccessTokenAuthorizer": []
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "payloadFormatVersion": "2.0",
+                  "type": "aws_proxy",
+                  "httpMethod": "POST",
+                  "uri": {
+                    "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations"
+                  },
+                  "timeoutInMillis": 15000
+                }
+              }
+            },
+            "/enquiries/{idempotencyKey}": {
+              "get": {
+                "security": [
+                  {
+                    "AdminAccessTokenAuthorizer": []
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "payloadFormatVersion": "2.0",
+                  "type": "aws_proxy",
+                  "httpMethod": "POST",
+                  "uri": {
+                    "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations"
+                  },
+                  "timeoutInMillis": 15000
+                }
+              },
+              "patch": {
+                "security": [
+                  {
+                    "AdminAccessTokenAuthorizer": []
+                  }
+                ],
+                "x-amazon-apigateway-integration": {
+                  "payloadFormatVersion": "2.0",
+                  "type": "aws_proxy",
+                  "httpMethod": "POST",
+                  "uri": {
+                    "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminApiFunction.Arn}/invocations"
+                  },
+                  "timeoutInMillis": 15000
+                }
+              }
+            }
+          },
+          "components": {
+            "securitySchemes": {
+              "AdminAccessTokenAuthorizer": {
+                "type": "apiKey",
+                "name": "Authorization",
+                "in": "header",
+                "x-amazon-apigateway-authorizer": {
+                  "type": "request",
+                  "authorizerUri": {
+                    "Fn::Sub": "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AdminAuthorizerFunction.Arn}/invocations"
+                  },
+                  "authorizerPayloadFormatVersion": "2.0",
+                  "enableSimpleResponses": true,
+                  "authorizerResultTtlInSeconds": 0
+                }
+              }
+            }
+          },
+          "x-amazon-apigateway-cors": {
+            "allowOrigins": [
+              "https://demo.d2oib89bmco9su.amplifyapp.com",
+              "https://d2oib89bmco9su.amplifyapp.com"
+            ],
+            "allowHeaders": [
+              "authorization",
+              "content-type"
+            ],
+            "allowMethods": [
+              "GET",
+              "PATCH",
+              "OPTIONS"
+            ],
+            "maxAge": 600
+          },
+          "tags": [
+            {
+              "name": "httpapi:createdBy",
+              "x-amazon-apigateway-tag-value": "SAM"
+            }
+          ]
+        },
+        "FailOnWarnings": true
+      }
+    },
+    "AdminHttpApiApiGatewayDefaultStage": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "Condition": "DeployAdminApi",
+      "Properties": {
+        "DefaultRouteSettings": {
+          "ThrottlingBurstLimit": 20,
+          "ThrottlingRateLimit": 10,
+          "DetailedMetricsEnabled": true
+        },
+        "ApiId": {
+          "Ref": "AdminHttpApi"
+        },
+        "StageName": "$default",
+        "Tags": {
+          "httpapi:createdBy": "SAM"
+        },
+        "AutoDeploy": true
+      }
+    },
+    "VisitorsTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "TableName": "occasionfun-co-uk-demo-visitors",
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "visitorId",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "itemKey",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "day",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "visitorId",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "itemKey",
+            "KeyType": "RANGE"
+          }
+        ],
+        "GlobalSecondaryIndexes": [
+          {
+            "IndexName": "by-activity-day",
+            "KeySchema": [
+              {
+                "AttributeName": "day",
+                "KeyType": "HASH"
+              },
+              {
+                "AttributeName": "visitorId",
+                "KeyType": "RANGE"
+              }
+            ],
+            "Projection": {
+              "ProjectionType": "INCLUDE",
+              "NonKeyAttributes": [
+                "itemKey",
+                "expiresAt",
+                "firstSeenDay",
+                "newVisitor",
+                "source",
+                "landingPath",
+                "lastEventAt",
+                "dayFirstAt"
+              ]
+            }
+          }
+        ],
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true
+        },
+        "SSESpecification": {
+          "SSEEnabled": true,
+          "SSEType": "KMS"
+        },
+        "TimeToLiveSpecification": {
+          "AttributeName": "expiresAt",
+          "Enabled": true
+        }
+      }
+    },
+    "PageViewsTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "TableName": "occasionfun-co-uk-demo-page-views",
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "visitorId",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "eventSort",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "eventDay",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "visitorId",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "eventSort",
+            "KeyType": "RANGE"
+          }
+        ],
+        "GlobalSecondaryIndexes": [
+          {
+            "IndexName": "by-event-day",
+            "KeySchema": [
+              {
+                "AttributeName": "eventDay",
+                "KeyType": "HASH"
+              },
+              {
+                "AttributeName": "eventSort",
+                "KeyType": "RANGE"
+              }
+            ],
+            "Projection": {
+              "ProjectionType": "INCLUDE",
+              "NonKeyAttributes": [
+                "expiresAt",
+                "eventId",
+                "sessionId",
+                "pagePath",
+                "source",
+                "referrerHost",
+                "utmSource",
+                "utmMedium",
+                "utmCampaign",
+                "utmTerm",
+                "utmContent",
+                "deviceCategory",
+                "browserCategory",
+                "occurredAt"
+              ]
+            }
+          }
+        ],
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true
+        },
+        "SSESpecification": {
+          "SSEEnabled": true,
+          "SSEType": "KMS"
+        },
+        "TimeToLiveSpecification": {
+          "AttributeName": "expiresAt",
+          "Enabled": true
+        }
+      }
+    }
+  },
+  "Rules": {
+    "LondonOnly": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Equals": [
+              {
+                "Ref": "AWS::Region"
+              },
+              "eu-west-2"
+            ]
+          },
+          "AssertDescription": "Deploy this stack only in eu-west-2 (London)."
+        }
+      ]
+    }
+  },
+  "Conditions": {
+    "IsProduction": {
+      "Fn::Equals": [
+        {
+          "Ref": "Environment"
+        },
+        "prod"
+      ]
+    },
+    "IsDemo": {
+      "Fn::Equals": [
+        {
+          "Ref": "Environment"
+        },
+        "demo"
+      ]
+    },
+    "IsAdminIdentityPhase": {
+      "Fn::Equals": [
+        {
+          "Ref": "AdminDeploymentPhase"
+        },
+        "identity"
+      ]
+    },
+    "IsAdminApiPhase": {
+      "Fn::Equals": [
+        {
+          "Ref": "AdminDeploymentPhase"
+        },
+        "api"
+      ]
+    },
+    "DeployAdminIdentity": {
+      "Fn::And": [
+        {
+          "Condition": "IsDemo"
+        },
+        {
+          "Fn::Or": [
+            {
+              "Condition": "IsAdminIdentityPhase"
+            },
+            {
+              "Condition": "IsAdminApiPhase"
+            }
+          ]
+        }
+      ]
+    },
+    "DeployAdminApi": {
+      "Fn::And": [
+        {
+          "Condition": "IsDemo"
+        },
+        {
+          "Condition": "IsAdminApiPhase"
+        }
+      ]
+    }
+  }
+}

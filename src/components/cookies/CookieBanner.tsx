@@ -1,99 +1,174 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { Container } from "@/components/ui/Container";
-
-const STORAGE_KEY = "occasionfun-cookie-consent";
-
-type ConsentValue = "essential" | "all";
-
-function subscribe(onStoreChange: () => void) {
-  window.addEventListener("storage", onStoreChange);
-  window.addEventListener("occasionfun-cookie-consent", onStoreChange);
-  return () => {
-    window.removeEventListener("storage", onStoreChange);
-    window.removeEventListener("occasionfun-cookie-consent", onStoreChange);
-  };
-}
-
-function getConsentSnapshot() {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function getServerSnapshot() {
-  return "pending";
-}
+import {
+  CONSENT_SAVE_ERROR,
+  CONSENT_SAVE_INCOMPLETE,
+  CONSENT_WITHDRAW_ERROR,
+  CONSENT_WITHDRAW_UNPERSISTED,
+} from "@/lib/consent";
+import { useConsent } from "./useConsent";
 
 /**
- * Consent banner for UK cookie requirements.
- * Non-essential analytics are not loaded by default and remain inactive
- * until explicit consent is recorded. No analytics provider is installed yet.
+ * Blocking consent modal.
+ * A version-1 choice is stored in this browser. Analytics collection starts only after Allow analytics.
+ * The delay is remembered for this page load so a remount does not start it again.
  */
+export const CONSENT_PROMPT_DELAY_MS = 2000;
+
+let promptStartedAt: number | null = null;
+
+export function resetConsentPromptSchedule(): void {
+  promptStartedAt = null;
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function CookieBanner() {
-  const consent = useSyncExternalStore(
-    subscribe,
-    getConsentSnapshot,
-    getServerSnapshot,
-  );
+  const consent = useConsent();
+  const titleId = useId();
+  const descriptionId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const pending =
+    consent.ready && (consent.outcome === "pending" || consent.saveError === "save-incomplete");
+  const [due, setDue] = useState(false);
 
-  const saveConsent = useCallback((value: ConsentValue) => {
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ value, updatedAt: new Date().toISOString() }),
-      );
-    } catch {
-      // Ignore storage failures; banner can reappear.
+  useEffect(() => {
+    if (!pending) {
+      promptStartedAt = null;
+      return;
     }
-    window.dispatchEvent(new Event("occasionfun-cookie-consent"));
-  }, []);
+    if (promptStartedAt === null) promptStartedAt = Date.now();
+    const remaining = Math.max(0, CONSENT_PROMPT_DELAY_MS - (Date.now() - promptStartedAt));
+    const timer = window.setTimeout(() => setDue(true), remaining);
+    return () => window.clearTimeout(timer);
+  }, [pending]);
 
-  if (consent === "pending" || consent) {
-    return null;
-  }
+  const open = pending && due;
+
+  useEffect(() => {
+    if (!open) return;
+    const root = rootRef.current;
+    const dialog = dialogRef.current;
+    if (!root || !dialog) return;
+
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const htmlOverflow = document.documentElement.style.overflow;
+    const bodyOverflow = document.body.style.overflow;
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
+    const inerted: HTMLElement[] = [];
+
+    let node: HTMLElement = root;
+    while (true) {
+      const parent: HTMLElement | null = node.parentElement;
+      if (!parent) break;
+      for (const child of parent.children) {
+        if (child === node || !(child instanceof HTMLElement) || child.hasAttribute("inert")) continue;
+        child.setAttribute("inert", "");
+        inerted.push(child);
+      }
+      if (parent === document.body) break;
+      node = parent;
+    }
+
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+    dialog.focus();
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (event.key !== "Tab" || !dialog) return;
+      const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (items.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || active === dialog || !dialog.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+        return;
+      }
+      if (active === last || active === dialog || !dialog.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      for (const element of inerted) element.removeAttribute("inert");
+      document.documentElement.style.overflow = htmlOverflow;
+      document.body.style.overflow = bodyOverflow;
+      window.scrollTo(scrollX, scrollY);
+      if (previouslyFocused && document.contains(previouslyFocused)) previouslyFocused.focus();
+    };
+  }, [open]);
+
+  if (!open) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-label="Cookie preferences"
-      aria-live="polite"
-      className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white/95 shadow-[0_-12px_40px_-24px_rgba(11,31,51,0.35)] backdrop-blur"
-    >
-      <Container className="flex flex-col gap-4 py-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="max-w-3xl">
-          <p className="text-sm font-semibold text-navy-900">Cookie preferences</p>
-          <p className="mt-1 text-sm leading-relaxed text-slate-600">
-            We use essential cookies to make this site work. Optional analytics
-            cookies are not enabled by default and will not be set unless you
-            choose to allow them. See our{" "}
-            <Link
-              href="/cookies"
-              className="font-semibold text-accent underline-offset-2 hover:underline"
-            >
+    <div ref={rootRef} className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-navy-950/45 motion-safe:animate-fade-in" data-cookie-backdrop="" />
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        tabIndex={-1}
+        className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-surface text-navy-900 shadow-[var(--shadow-soft)] outline-none motion-safe:animate-fade-in motion-reduce:animate-none"
+      >
+        <div className="overflow-y-auto px-6 py-6 sm:px-8 sm:py-8">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">OccasionFun</p>
+          <h2 id={titleId} className="mt-2 font-display text-2xl text-navy-900">
+            Cookie preferences
+          </h2>
+          <p id={descriptionId} className="mt-3 text-sm leading-relaxed text-slate-600">
+            Essential storage is needed for this site to work, including remembering this choice.
+            Analytics storage is optional. Allowing analytics stores a first-party page view for pages
+            you open after that choice. It does not store your IP address. See our{" "}
+            <Link href="/cookies" className="font-semibold text-accent underline-offset-2 hover:underline">
               cookie notice
             </Link>
             .
           </p>
+          {consent.saveError ? (
+            <p role="alert" className="mt-3 text-sm font-semibold text-navy-900">
+              {consent.saveError === "withdraw-unpersisted"
+                ? CONSENT_WITHDRAW_UNPERSISTED
+                : consent.saveError === "withdraw-failed"
+                  ? CONSENT_WITHDRAW_ERROR
+                  : consent.saveError === "save-incomplete"
+                    ? CONSENT_SAVE_INCOMPLETE
+                    : CONSENT_SAVE_ERROR}
+            </p>
+          ) : null}
+          <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <Button type="button" variant="ghost" onClick={() => consent.choose("essential")}>
+              Essential only
+            </Button>
+            <Button type="button" onClick={() => consent.choose("all")}>
+              Allow analytics
+            </Button>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => saveConsent("essential")}
-          >
-            Essential only
-          </Button>
-          <Button type="button" onClick={() => saveConsent("all")}>
-            Allow optional cookies
-          </Button>
-        </div>
-      </Container>
+      </div>
     </div>
   );
 }

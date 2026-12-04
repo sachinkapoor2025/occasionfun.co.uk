@@ -7,8 +7,41 @@ function publicValues(current) {
   );
 }
 
+const ADMIN_ENV_KEYS = [
+  "NEXT_PUBLIC_COGNITO_REGION",
+  "NEXT_PUBLIC_COGNITO_POOL_ID",
+  "NEXT_PUBLIC_COGNITO_CLIENT_ID",
+  "NEXT_PUBLIC_ADMIN_API_BASE",
+];
+
+const ANALYTICS_COLLECT_URL_KEY = "NEXT_PUBLIC_ANALYTICS_COLLECT_URL";
+const ANALYTICS_MEASURE_URL_KEY = "NEXT_PUBLIC_ANALYTICS_MEASURE_URL";
+
 function mentionsApi(value, target) {
   return value === target.endpoint || value.includes(target.apiId);
+}
+
+function mentionsDemoAdmin(value) {
+  return [DEMO.adminApiId, DEMO.adminApiBase, DEMO.cognitoPoolId, DEMO.cognitoClientId].some(
+    (marker) => value.includes(marker),
+  );
+}
+
+function demoAdminEnv(current) {
+  return {
+    NEXT_PUBLIC_COGNITO_REGION: current.NEXT_PUBLIC_COGNITO_REGION || DEMO.cognitoRegion,
+    NEXT_PUBLIC_COGNITO_POOL_ID: current.NEXT_PUBLIC_COGNITO_POOL_ID || DEMO.cognitoPoolId,
+    NEXT_PUBLIC_COGNITO_CLIENT_ID: current.NEXT_PUBLIC_COGNITO_CLIENT_ID || DEMO.cognitoClientId,
+    NEXT_PUBLIC_ADMIN_API_BASE: current.NEXT_PUBLIC_ADMIN_API_BASE || DEMO.adminApiBase,
+  };
+}
+
+function passedAdminEnv(current) {
+  const admin = {};
+  for (const key of ADMIN_ENV_KEYS) {
+    if (typeof current[key] === "string" && current[key]) admin[key] = current[key];
+  }
+  return admin;
 }
 
 function refuseApi(branch, label) {
@@ -22,6 +55,9 @@ function refuseApi(branch, label) {
  * other branch, or a production URL on demo, is refused.
  */
 export function resolvePublicEnv(branch, current = {}) {
+  if (typeof current[ANALYTICS_MEASURE_URL_KEY] === "string" && current[ANALYTICS_MEASURE_URL_KEY]) {
+    throw new Error("NEXT_PUBLIC_ANALYTICS_MEASURE_URL must remain unset.");
+  }
   const name = typeof branch === "string" ? branch : "";
   const endpoint = current.NEXT_PUBLIC_CONTACT_ENDPOINT ?? "";
   const site = current.NEXT_PUBLIC_SITE_URL ?? "";
@@ -34,11 +70,16 @@ export function resolvePublicEnv(branch, current = {}) {
     return {
       NEXT_PUBLIC_CONTACT_ENDPOINT: endpoint || DEMO.endpoint,
       NEXT_PUBLIC_SITE_URL: site || DEMO.siteUrl,
+      [ANALYTICS_COLLECT_URL_KEY]: DEMO.analyticsCollectUrl,
+      ...demoAdminEnv(current),
     };
   }
 
   if (values.some(([, value]) => mentionsApi(value, DEMO))) {
     refuseApi(name, "demo");
+  }
+  if (values.some(([, value]) => mentionsDemoAdmin(value))) {
+    throw new Error(`Amplify branch "${name || "(unset)"}" refused the demo administration API.`);
   }
 
   if (name === "main" || name === "master") {
@@ -50,24 +91,56 @@ export function resolvePublicEnv(branch, current = {}) {
         `Amplify branch "${name}" refused a contact API that is not the production API.`,
       );
     }
+    const collect = current[ANALYTICS_COLLECT_URL_KEY] ?? "";
+    if (
+      !collect.includes("execute-api.eu-west-2.amazonaws.com") ||
+      !collect.endsWith("/analytics/collect")
+    ) {
+      throw new Error("Production requires its own analytics collect URL.");
+    }
+    if (collect.includes(DEMO.apiId) || collect.includes("aemswyltyc") || collect.includes(PRODUCTION.apiId)) {
+      throw new Error("Production analytics must use the production analytics API.");
+    }
+    const admin = passedAdminEnv(current);
+    if (
+      !admin.NEXT_PUBLIC_COGNITO_POOL_ID ||
+      !admin.NEXT_PUBLIC_COGNITO_CLIENT_ID ||
+      !admin.NEXT_PUBLIC_ADMIN_API_BASE
+    ) {
+      throw new Error("Production requires its own Cognito pool, client, and admin API.");
+    }
+    admin.NEXT_PUBLIC_COGNITO_REGION ||= "eu-west-2";
+    if (admin.NEXT_PUBLIC_ADMIN_API_BASE.includes(PRODUCTION.apiId)) {
+      throw new Error("Production admin API must be separate from the contact API.");
+    }
     return {
       NEXT_PUBLIC_CONTACT_ENDPOINT: PRODUCTION.endpoint,
       NEXT_PUBLIC_SITE_URL: site || PRODUCTION.siteUrl,
+      [ANALYTICS_COLLECT_URL_KEY]: collect,
+      ...admin,
     };
   }
 
   return {
     NEXT_PUBLIC_CONTACT_ENDPOINT: endpoint,
     NEXT_PUBLIC_SITE_URL: site,
+    ...passedAdminEnv(current),
   };
 }
 
 export function renderPublicEnv(branch, env) {
   const resolved = resolvePublicEnv(branch, env);
   const lines = [];
+  const managed = new Set([
+    "NEXT_PUBLIC_CONTACT_ENDPOINT",
+    "NEXT_PUBLIC_SITE_URL",
+    ANALYTICS_COLLECT_URL_KEY,
+    ANALYTICS_MEASURE_URL_KEY,
+    ...ADMIN_ENV_KEYS,
+  ]);
   for (const [key, value] of Object.entries(env)) {
     if (!key.startsWith("NEXT_PUBLIC_") || !value) continue;
-    if (key === "NEXT_PUBLIC_CONTACT_ENDPOINT" || key === "NEXT_PUBLIC_SITE_URL") continue;
+    if (managed.has(key)) continue;
     lines.push(`${key}=${value}`);
   }
   if (resolved.NEXT_PUBLIC_CONTACT_ENDPOINT) {
@@ -75,6 +148,12 @@ export function renderPublicEnv(branch, env) {
   }
   if (resolved.NEXT_PUBLIC_SITE_URL) {
     lines.push(`NEXT_PUBLIC_SITE_URL=${resolved.NEXT_PUBLIC_SITE_URL}`);
+  }
+  if (resolved[ANALYTICS_COLLECT_URL_KEY]) {
+    lines.push(`${ANALYTICS_COLLECT_URL_KEY}=${resolved[ANALYTICS_COLLECT_URL_KEY]}`);
+  }
+  for (const key of ADMIN_ENV_KEYS) {
+    if (resolved[key]) lines.push(`${key}=${resolved[key]}`);
   }
   return `${lines.join("\n")}\n`;
 }

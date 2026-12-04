@@ -11,6 +11,8 @@ import {
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 import nodemailer from "nodemailer";
+import { createDynamoChatStore } from "./chatbot-dynamo";
+import { chatEnabledFromEnv, handleChat, requestPath } from "./chatbot";
 import {
   LOCK_TIMEOUT_MS,
   enquirySubject,
@@ -35,6 +37,7 @@ const smtpTo = (
 
 const dynamo = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const secrets = new SecretsManagerClient({});
+const chatStore = createDynamoChatStore(tableName, dynamo);
 
 type SmtpSettings = {
   hostname: string;
@@ -280,6 +283,13 @@ async function sendMail(lead: LeadRecord): Promise<void> {
 }
 
 export async function handler(event: ContactHttpEvent) {
+  if (requestPath(event).startsWith("/chat/")) {
+    return handleChat(event, {
+      store: chatStore,
+      chatbotEnabled: chatEnabledFromEnv(),
+      emailDeliveryEnabled: false,
+    });
+  }
   return processEnquiry(event, { store, sendMail });
 }
 

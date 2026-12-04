@@ -16,6 +16,31 @@ const PHYSICAL_NAMES = [
   { property: "FunctionName", key: "retryFunction" },
 ];
 
+/** API Gateway permissions that may name SourceAccount. The contact retry permission may not. */
+const ADMIN_INVOKE_PERMISSION_IDS = new Set([
+  "AdminAuthorizerInvokePermission",
+  "AdminApiInvokePermission",
+  "AdminEnquiryListInvokePermission",
+  "AdminEnquirySummaryInvokePermission",
+  "AdminEnquiryReadInvokePermission",
+  "AdminEnquiryReviewInvokePermission",
+  "AdminConversationListInvokePermission",
+  "AdminConversationReadInvokePermission",
+  "AnalyticsReportFunctionGetSummaryPermission",
+  "AnalyticsActivityFunctionGetVisitorsPermission",
+  "AnalyticsActivityFunctionGetPageViewsPermission",
+  "MarketingSettingsGetPermission",
+  "MarketingSettingsPostPermission",
+  "MarketingConnectionTestPermission",
+  "MarketingTestEmailPermission",
+  "MarketingSendersPostPermission",
+  "MarketingSenderPostPermission",
+  "MarketingAllowlistPostPermission",
+  "MarketingWorkspaceGetPermission",
+  "MarketingWorkspacePostPermission",
+  "MarketingPublicUnsubscribePermission",
+]);
+
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -60,7 +85,9 @@ export function retrySchedulePermission(template) {
   }
   if (declaresPermission) risks.push("demo template declares the retained retry permission");
   if (/^ +Name:/m.test(rule)) risks.push("EventBridge rule name would replace the existing rule");
-  if (template.includes("SourceAccount")) risks.push("SourceAccount would replace the Lambda permission");
+  if (sourceAccountOutsideAdminPermissions(template)) {
+    risks.push("SourceAccount would replace the Lambda permission");
+  }
   if (!rule.includes("ScheduleExpression: rate(5 minutes)")) risks.push("retry schedule changed");
   if (!rule.includes("!GetAtt ContactRetryFunction.Arn")) {
     risks.push("rule target is not the retry function");
@@ -75,6 +102,197 @@ export function retrySchedulePermission(template) {
 
 function declaresRetryPermission(template) {
   return /^ {2}ContactRetryFunctionRetrySchedulePermission:/m.test(template);
+}
+
+const CONTACT_NAMED_RESOURCES = [
+  "LeadsTable",
+  "ContactLogGroup",
+  "ContactRetryLogGroup",
+  "ContactFunction",
+  "ContactRetryFunction",
+];
+
+/** Only contact physical names must stay literals. An admin permission's FunctionName ref is not one of them. */
+function contactPhysicalNameIsIntrinsic(template) {
+  return CONTACT_NAMED_RESOURCES.some((logicalId) =>
+    /^ +(TableName|LogGroupName|FunctionName):\s*[!{]/m.test(resourceBlock(template, logicalId)),
+  );
+}
+
+/**
+ * SourceAccount on the contact retry rule or on any Lambda permission other
+ * than the demo admin API permissions would replace the retained retry
+ * permission. SourceAccount on those admin permissions is expected.
+ */
+function sourceAccountOutsideAdminPermissions(template) {
+  const chunks = template.split(/\r?\n(?= {2}[A-Za-z0-9]+:)/);
+  for (const chunk of chunks) {
+    if (!chunk.includes("SourceAccount")) continue;
+    const id = chunk.match(/(?:^|\n) {2}([A-Za-z0-9]+):/)?.[1];
+    if (!id || !ADMIN_INVOKE_PERMISSION_IDS.has(id)) return true;
+  }
+  return false;
+}
+
+function removeMarkedRegion(template, beginLabel, endLabel) {
+  const ending = lineEnding(template);
+  const begin = `  # ${beginLabel}${ending}`;
+  const end = `  # ${endLabel}${ending}`;
+  const start = template.indexOf(begin);
+  const stop = template.indexOf(end);
+  if (start === -1 || stop === -1 || stop < start) {
+    throw new Error(`Demo admin region ${beginLabel} was not found.`);
+  }
+  return template.slice(0, start) + template.slice(stop + end.length);
+}
+
+/**
+ * Production rendering drops every demo admin resource, output, condition, and phase parameter.
+ * It also drops the demo chat routes, the demo chatbot flag, and the demo chat region:
+ * idle completion, the notification queue, and the SMTP worker.
+ */
+function stripDemoAdmin(template) {
+  // Chat routes stay on the production contact API. Workers move to the platform stack.
+  let rendered = removeMarkedRegion(
+    template,
+    "BEGIN DEMO CHAT RESOURCES",
+    "END DEMO CHAT RESOURCES",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO ADMIN PARAMETERS",
+    "END DEMO ADMIN PARAMETERS",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO ADMIN CONDITIONS",
+    "END DEMO ADMIN CONDITIONS",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO ADMIN RESOURCES",
+    "END DEMO ADMIN RESOURCES",
+  );
+  rendered = removeMarkedRegion(rendered, "BEGIN DEMO ADMIN OUTPUTS", "END DEMO ADMIN OUTPUTS");
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO ANALYTICS PARAMETERS",
+    "END DEMO ANALYTICS PARAMETERS",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO ANALYTICS CONDITIONS",
+    "END DEMO ANALYTICS CONDITIONS",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO ANALYTICS RESOURCES",
+    "END DEMO ANALYTICS RESOURCES",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO ANALYTICS OUTPUTS",
+    "END DEMO ANALYTICS OUTPUTS",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO MARKETING RESOURCES",
+    "END DEMO MARKETING RESOURCES",
+  );
+  for (const leftover of [
+    "IsDemo",
+    "AdminDeploymentPhase",
+    "IsAdminIdentityPhase",
+    "IsAdminApiPhase",
+    "DeployAdminIdentity",
+    "DeployAdminApi",
+    "AdminUserPool",
+    "AdminHttpApi",
+    "admin-dist/",
+    "SourceAccount",
+    "BEGIN DEMO ADMIN",
+    "occasionfun-co-uk-demo-users",
+    "DeletionPolicy: Delete",
+    "ChatIdleFunction",
+    "ChatDispatchFunction",
+    "ChatEmailWorkerFunction",
+    "occasionfun-co-uk-chat-idle",
+    "occasionfun-co-uk-chat-email",
+    "AnalyticsDeployment",
+    "DeployAnalytics",
+    "VisitorsTable",
+    "PageViewsTable",
+    "AnalyticsIngest",
+    "AnalyticsHttpApi",
+    "occasionfun-co-uk-demo-visitors",
+    "occasionfun-co-uk-demo-page-views",
+    "VISITORS_TABLE_NAME",
+    "PAGE_VIEWS_TABLE_NAME",
+    "/analytics/collect",
+    "TrafficStatsTable",
+    "AnalyticsMeasure",
+    "occasionfun-co-uk-demo-traffic-stats",
+    "occasionfun-co-uk-demo-analytics-measure",
+    "TRAFFIC_STATS_TABLE_NAME",
+    "AGGREGATE_MEASUREMENT_ENABLED",
+    "GEOLITE2_COUNTRY_DB",
+    "/analytics/measure",
+    "analytics-measure-dist/",
+    "AnalyticsReport",
+    "occasionfun-co-uk-demo-analytics-report",
+    "analytics-report-dist/",
+    "/analytics/summary",
+    "AnalyticsActivity",
+    "occasionfun-co-uk-demo-analytics-activity",
+    "analytics-activity-dist/",
+    "analytics-dist/",
+    "DeployAdminActivity",
+    "/analytics/visitors",
+    "/analytics/page-views",
+    "MarketingSettingsTable",
+    "occasionfun-co-uk-demo-marketing-settings",
+    "MARKETING_TABLE_NAME",
+    "/marketing/settings",
+    "MarketingCredentialTable",
+    "occasionfun-co-uk-demo-marketing-credentials",
+    "MARKETING_CREDENTIAL_TABLE_NAME",
+    "MarketingRateLimitTable",
+    "occasionfun-co-uk-demo-marketing-rate-limits",
+    "MARKETING_RATE_TABLE_NAME",
+    "MarketingMailFunction",
+    "MarketingMailRole",
+    "occasionfun-co-uk-demo-marketing-mail",
+    "MARKETING_MAIL_FUNCTION_NAME",
+    "MarketingDirectoryTable",
+    "occasionfun-co-uk-demo-marketing-directory",
+    "MarketingCampaignTable",
+    "occasionfun-co-uk-demo-marketing-campaigns",
+    "occasionfun-co-uk-demo-marketing-send",
+    "occasionfun-co-uk-demo-marketing-schedule",
+    "occasionfun-co-uk-demo-marketing-unsubscribe",
+    "MARKETING_DIRECTORY_TABLE_NAME",
+    "MARKETING_CAMPAIGN_TABLE_NAME",
+    "MARKETING_PUBLIC_BASE_URL",
+    "MARKETING_SEND_QUEUE_URL",
+    "087bcd8fc88fe771071d57216dbbe448",
+    "aws-sam-cli-managed-default-samclisourcebucket-pjopzssdwf27",
+  ]) {
+    if (rendered.includes(leftover)) {
+      throw new Error(`Production template still contains ${leftover}.`);
+    }
+  }
+  if (!rendered.includes('CHATBOT_ENABLED: "true"')) {
+    throw new Error("Production contact template must enable the chatbot on the contact function.");
+  }
+  for (const route of ["/chat/start", "/chat/message", "/chat/checkpoint", "/chat/complete", "/chat/status", "/chat/interpret"]) {
+    if (!rendered.includes(`Path: ${route}`)) {
+      throw new Error(`Production contact template is missing ${route}.`);
+    }
+  }
+  if (!rendered.includes("dynamodb:TransactWriteItems")) {
+    throw new Error("Production contact function must be able to write chat rows.");
+  }
+  return rendered;
 }
 
 function nameProductionRetryRule(template) {
@@ -99,7 +317,7 @@ export function renderContactTemplate(template, environment) {
   if (declaresRetryPermission(template)) {
     throw new Error("The application template must not declare the retry permission.");
   }
-  if (/^ +(TableName|LogGroupName|FunctionName):\s*[!{]/m.test(template)) {
+  if (contactPhysicalNameIsIntrinsic(template)) {
     throw new Error(
       "Physical names must be literals. A conditional name can replace an existing demo resource.",
     );
@@ -141,6 +359,7 @@ export function renderContactTemplate(template, environment) {
         throw new Error(`Production template still contains ${DEMO[key]}.`);
       }
     }
+    rendered = stripDemoAdmin(rendered);
   }
   return rendered;
 }

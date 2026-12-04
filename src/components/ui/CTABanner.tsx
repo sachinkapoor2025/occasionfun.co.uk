@@ -1,5 +1,6 @@
 import { ButtonLink } from "./Button";
 import { Container } from "./Container";
+import { TrackedButtonLink } from "./TrackedLink";
 
 export function CTABanner({
   title = "Discuss a requirement",
@@ -26,9 +27,9 @@ export function CTABanner({
               {description}
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <ButtonLink href={primaryHref} variant="primary">
+              <TrackedButtonLink href={primaryHref} variant="primary" action="service_cta">
                 {primaryLabel}
-              </ButtonLink>
+              </TrackedButtonLink>
               <ButtonLink
                 href={secondaryHref}
                 variant="ghost"
