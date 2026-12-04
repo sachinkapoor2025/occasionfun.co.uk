@@ -381,7 +381,19 @@ describe("production platform GitHub policy", () => {
     );
     const deny = platform.Statement.find((statement) => statement.Sid === "DenyPlatformStackExceptDeploymentActions");
     expect(values(deny?.NotAction)).toContain("cloudformation:SetStackPolicy");
+    expect(values(deny?.NotAction)).toContain("cloudformation:DescribeStackResource");
+    expect(values(deny?.NotAction)).toContain("cloudformation:UpdateTerminationProtection");
     expect(values(deny?.NotAction)).not.toContain("cloudformation:DeleteStack");
+    const platformReads = platform.Statement.find(
+      (statement) => statement.Sid === "ReadPlatformResourcesAndEnableTerminationProtection",
+    );
+    expect(values(platformReads?.Action)).toEqual([
+      "cloudformation:DescribeStackResource",
+      "cloudformation:UpdateTerminationProtection",
+    ]);
+    expect(platformReads?.Resource).toBe(
+      "arn:aws:cloudformation:eu-west-2:796174527529:stack/occasionfun-co-uk-prod-platform/*",
+    );
     expect(executionText).toContain("function:occasionfun-co-uk-prod-chat-*");
     expect(executionText).toContain("function:occasionfun-co-uk-prod-admin-*");
     expect(executionText).toContain("function:occasionfun-co-uk-prod-analytics-*");

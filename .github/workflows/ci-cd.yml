@@ -407,7 +407,7 @@ jobs:
   hold-production-amplify:
     name: hold production amplify
     needs: validate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
@@ -433,6 +433,14 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: eu-west-2
 
+      - name: Require the OccasionFun account
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          if [ "$account" != "796174527529" ]; then
+            echo "AWS account does not match the OccasionFun account."
+            exit 1
+          fi
+
       - name: Stop Amplify from publishing main before the backend is ready
         env:
           AMPLIFY_APP_ID: d2oib89bmco9su
@@ -443,7 +451,7 @@ jobs:
   deploy-production-platform:
     name: deploy production platform
     needs: [validate, hold-production-amplify]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 60
@@ -600,7 +608,7 @@ jobs:
   deploy-production:
     name: deploy production
     needs: [validate, deploy-production-platform]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 60
@@ -764,7 +772,7 @@ jobs:
     needs:
       - deploy-production
       - deploy-production-platform
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 45
@@ -791,6 +799,14 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: eu-west-2
+
+      - name: Require the OccasionFun account
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          if [ "$account" != "796174527529" ]; then
+            echo "AWS account does not match the OccasionFun account."
+            exit 1
+          fi
 
       - name: Use Node.js 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

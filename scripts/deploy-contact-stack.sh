@@ -164,6 +164,23 @@ require_physical() {
   fi
 }
 
+stack_termination_protection() {
+  aws cloudformation describe-stacks \
+    --stack-name "$STACK_NAME" \
+    --region "$AWS_REGION" \
+    --query "Stacks[0].EnableTerminationProtection" \
+    --output text
+}
+
+require_termination_protection() {
+  local protection
+  protection="$(stack_termination_protection)"
+  if [ "$protection" != "true" ]; then
+    echo "Stack ${STACK_NAME} does not have termination protection enabled. Deployment stopped."
+    exit 1
+  fi
+}
+
 require_platform() {
   local pool worker
   pool="$(physical_id AdminUserPool)"
@@ -271,6 +288,9 @@ case "$classification" in
     case "$stack_status" in
       CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE|IMPORT_COMPLETE)
         require_identity
+        if [ "$ENVIRONMENT" = "prod" ]; then
+          require_termination_protection
+        fi
         change_mode="update"
         ;;
       *)
@@ -437,18 +457,11 @@ else
   aws cloudformation wait stack-update-complete --stack-name "$STACK_NAME" --region "$AWS_REGION"
 fi
 
-require_identity
-if [ "$ENVIRONMENT" = "prod" ]; then
-  aws cloudformation set-stack-policy \
-    --stack-name "$STACK_NAME" \
-    --stack-policy-body "file://${ROOT}/infra/iam/occasionfun-prod-contact-stack-policy.json" \
-    --region "$AWS_REGION"
-  aws cloudformation update-termination-protection \
-    --enable-termination-protection \
-    --stack-name "$STACK_NAME" \
-    --region "$AWS_REGION"
-fi
 if [ "$ENVIRONMENT" = "platform" ]; then
   retain_platform_stack_policy
+fi
+require_identity
+if [ "$ENVIRONMENT" = "prod" ]; then
+  require_termination_protection
 fi
 echo "Stack ${STACK_NAME} update completed without replacing protected resources."
