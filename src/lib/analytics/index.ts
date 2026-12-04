@@ -54,7 +54,7 @@ export { aggregateReport, selectJourneyPage } from "./report";
 export {
   UNKNOWN_COUNTRY,
   acceptAggregateMeasurement,
-  counterKey,
+  countryCounterKey,
   normaliseCountryCode,
 } from "./aggregate";
 

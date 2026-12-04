@@ -7,11 +7,10 @@
  *
  * Retries are intentionally absent. The aggregate writer has no event id:
  * each accepted body adds one to the counter. Sending a navigation again
- * counts it twice. HTTP 503 can mean the page view was stored and the
- * landing write then failed. HTTP 204 is a finished response, including
- * the disabled function, and is not a reason to send the body again. A
- * network error is also final, because the request may already have been
- * counted.
+ * counts it twice. HTTP 204 means the function is disabled and nothing
+ * was stored. It is not reported as a collected page view, and it is not
+ * sent again. A network error is also final, because the request may
+ * already have been counted.
  */
 
 import { CONSENT_STORAGE_KEY, isAnalyticsConsentGranted, parseConsent, type ConsentRecord } from "@/lib/consent";
@@ -22,11 +21,16 @@ export const AGGREGATE_LANDING_FLAG_KEY = "occasionfun-aggregate-landing";
 
 const LANDING_FLAG_VALUE = "1";
 
-export type MeasureResult = "inactive" | "blocked" | "skipped" | "sent" | "failed";
+export type MeasureResult = "inactive" | "blocked" | "skipped" | "sent" | "disabled" | "failed";
+
+export type MeasureResponse = {
+  status: number;
+  code?: string;
+};
 
 export type MeasureClientOptions = {
   endpoint: string | undefined;
-  fetchMeasure: (url: string, raw: string) => Promise<{ status: number }>;
+  fetchMeasure: (url: string, raw: string) => Promise<MeasureResponse>;
   getPathname: () => string;
   getStorage?: () => Storage;
 };
@@ -53,7 +57,7 @@ export function measureBody(pagePath: string, landing: boolean, consent: Consent
  * referrerPolicy no-referrer keeps the document referrer off this request.
  * User-Agent and the connection address are not copied into the body.
  */
-export function postMeasure(url: string, raw: string): Promise<{ status: number }> {
+export function postMeasure(url: string, raw: string): Promise<MeasureResponse> {
   return fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -62,7 +66,17 @@ export function postMeasure(url: string, raw: string): Promise<{ status: number 
     credentials: "omit",
     cache: "no-store",
     referrerPolicy: "no-referrer",
-  }).then((response) => ({ status: response.status }));
+  }).then(async (response) => {
+    if (response.status === 204) return { status: 204, code: "disabled" };
+    let code: string | undefined;
+    try {
+      const body = (await response.json()) as { code?: unknown };
+      if (typeof body.code === "string") code = body.code;
+    } catch {
+      code = undefined;
+    }
+    return { status: response.status, code };
+  });
 }
 
 export function createMeasureClient(options: MeasureClientOptions): MeasureClient {
@@ -108,6 +122,7 @@ export function createMeasureClient(options: MeasureClientOptions): MeasureClien
     }
     try {
       const response = await options.fetchMeasure(endpoint, measureBody(pagePath, landing, consent));
+      if (response.status === 204 || response.code === "disabled") return "disabled";
       if (response.status >= 200 && response.status < 300) return "sent";
       return "failed";
     } catch {

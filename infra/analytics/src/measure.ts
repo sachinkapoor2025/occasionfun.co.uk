@@ -7,8 +7,6 @@
  */
 
 import { acceptAggregateMeasurement } from "@/lib/analytics/aggregate";
-import { sourceFromReferrer } from "@/lib/analytics/referrer-source";
-import { browserCategoryFromUserAgent, deviceCategoryFromUserAgent } from "@/lib/analytics/user-agent";
 import { countryFromIp, openCountryReader, type CountryLookup } from "./country";
 import { documentTrafficUpdates, storeAggregateMeasurement, type TrafficUpdate } from "./traffic-stats";
 
@@ -62,15 +60,6 @@ function requestId(event: MeasureEvent): string {
   return typeof id === "string" && REQUEST_ID.test(id) ? id : "";
 }
 
-function header(headers: MeasureEvent["headers"], name: string): string {
-  if (!headers) return "";
-  const wanted = name.toLowerCase();
-  for (const [key, value] of Object.entries(headers)) {
-    if (key.toLowerCase() === wanted && typeof value === "string") return value;
-  }
-  return "";
-}
-
 function decodeBody(event: MeasureEvent): string | null {
   if (typeof event.body !== "string") return null;
   if (!event.isBase64Encoded) return event.body;
@@ -104,9 +93,6 @@ export async function handleMeasure(event: MeasureEvent, dependencies: MeasureDe
   const sourceIp = event.requestContext?.http?.sourceIp;
   const accepted = acceptAggregateMeasurement(body, {
     country: dependencies.countryFor(typeof sourceIp === "string" ? sourceIp : undefined),
-    source: sourceFromReferrer(header(event.headers, "referer")),
-    deviceCategory: deviceCategoryFromUserAgent(header(event.headers, "user-agent")),
-    browserCategory: browserCategoryFromUserAgent(header(event.headers, "user-agent")),
     now: dependencies.now(),
   });
   if (!accepted.ok) {

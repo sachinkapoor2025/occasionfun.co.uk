@@ -18,6 +18,7 @@ import { company, getUnresolvedPlaceholders } from "@/config/company";
 const expectedPaths = [
   "/",
   "/about",
+  "/team",
   "/services",
   "/our-work",
   "/public-sector",
@@ -47,6 +48,7 @@ describe("critical routes and content integrity", () => {
     );
     expect(companyNav.map((item) => item.href)).toEqual([
       "/about",
+      "/team",
       "/technology-partner",
       "/how-we-work",
     ]);

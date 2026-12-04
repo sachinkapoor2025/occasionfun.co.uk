@@ -386,7 +386,6 @@ export type AggregateRangeReason = (typeof RANGE_REASONS)[number];
 export type AggregateDaily = {
   date: string;
   pageViews: number;
-  visits: number;
   partial: boolean;
 };
 
@@ -394,25 +393,17 @@ export type AggregateCountry = {
   country: string;
   pageViews: number;
   visits: number;
-};
-
-export type AggregateCount = {
-  name: string;
-  count: number;
+  name?: string;
+  percentage?: number;
+  unknown?: boolean;
 };
 
 export type AggregateReport = {
   period: { start: string; end: string; timeZone: typeof REPORTING_TIME_ZONE };
   pageViews: number;
-  visits: number;
   daily: AggregateDaily[];
   countries: AggregateCountry[];
   countriesOther: { pageViews: number; visits: number };
-  paths: AggregateCount[];
-  pathsOther: number;
-  sources: Record<(typeof SOURCE_VALUES)[number], number>;
-  devices: Record<(typeof DEVICE_VALUES)[number], number>;
-  browsers: Record<(typeof BROWSER_VALUES)[number], number>;
   partialDates: string[];
 };
 
@@ -578,43 +569,17 @@ function readAggregateReport(body: unknown): AggregateReport | null {
     return null;
   }
   const pageViews = countValue(record.pageViews);
-  const visits = countValue(record.visits);
-  const pathsOther = countValue(record.pathsOther);
-  const sources = countRecord(record.sources, SOURCE_VALUES);
-  const devices = countRecord(record.devices, DEVICE_VALUES);
-  const browsers = countRecord(record.browsers, BROWSER_VALUES);
-  const countriesOther = pairCounts(record.countriesOther);
   const daily = readDaily(record.daily);
   const countries = readCountries(record.countries);
-  const paths = readCounts(record.paths);
+  const countriesOther = pairCounts(record.countriesOther);
   const partialDates = readDates(record.partialDates);
-  if (
-    pageViews === null ||
-    visits === null ||
-    pathsOther === null ||
-    !sources ||
-    !devices ||
-    !browsers ||
-    !countriesOther ||
-    !daily ||
-    !countries ||
-    !paths ||
-    !partialDates
-  ) {
-    return null;
-  }
+  if (pageViews === null || !daily || !countries || !countriesOther || !partialDates) return null;
   return {
     period: { start: periodRecord.start, end: periodRecord.end, timeZone: REPORTING_TIME_ZONE },
     pageViews,
-    visits,
     daily,
     countries,
     countriesOther,
-    paths,
-    pathsOther,
-    sources,
-    devices,
-    browsers,
     partialDates,
   };
 }
@@ -635,17 +600,15 @@ function readDaily(value: unknown): AggregateDaily[] | null {
     if (!item || typeof item !== "object") return null;
     const record = item as Record<string, unknown>;
     const pageViews = countValue(record.pageViews);
-    const visits = countValue(record.visits);
     if (
       typeof record.date !== "string" ||
       !LONDON_DATE.test(record.date) ||
       pageViews === null ||
-      visits === null ||
       typeof record.partial !== "boolean"
     ) {
       return null;
     }
-    daily.push({ date: record.date, pageViews, visits, partial: record.partial });
+    daily.push({ date: record.date, pageViews, partial: record.partial });
   }
   return daily;
 }
@@ -658,32 +621,35 @@ function readCountries(value: unknown): AggregateCountry[] | null {
     const record = item as Record<string, unknown>;
     const pageViews = countValue(record.pageViews);
     const visits = countValue(record.visits);
+    const percentage = shareValue(record.percentage);
     if (
       typeof record.country !== "string" ||
       !COUNTRY_CODE.test(record.country) ||
+      typeof record.name !== "string" ||
+      record.name.length === 0 ||
+      record.name.length > 80 ||
       pageViews === null ||
-      visits === null
+      visits === null ||
+      percentage === null ||
+      typeof record.unknown !== "boolean"
     ) {
       return null;
     }
-    countries.push({ country: record.country, pageViews, visits });
+    countries.push({
+      country: record.country,
+      name: record.name,
+      pageViews,
+      visits,
+      percentage,
+      unknown: record.unknown,
+    });
   }
   return countries;
 }
 
-function readCounts(value: unknown): AggregateCount[] | null {
-  if (!Array.isArray(value)) return null;
-  const counts: AggregateCount[] = [];
-  for (const item of value) {
-    if (!item || typeof item !== "object") return null;
-    const record = item as Record<string, unknown>;
-    const count = countValue(record.count);
-    if (typeof record.name !== "string" || record.name.length === 0 || record.name.length > 120 || count === null) {
-      return null;
-    }
-    counts.push({ name: record.name, count });
-  }
-  return counts;
+function shareValue(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) return null;
+  return value;
 }
 
 function readDates(value: unknown): string[] | null {

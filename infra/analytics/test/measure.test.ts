@@ -84,12 +84,15 @@ function parsed(response: { body: string }): Record<string, unknown> {
 }
 
 describe("aggregate measurement handler", () => {
-  it("accepts only pagePath and landing", async () => {
+  it("accepts a page view and writes one country counter", async () => {
     const deps = dependencies();
     const response = await handleMeasure(event({ pagePath: "/", landing: true }), deps);
     expect(response.statusCode).toBe(202);
     expect(parsed(response)).toEqual({ code: "accepted", retry: false });
-    expect(deps.dynamo.calls).toHaveLength(2);
+    expect(deps.dynamo.calls).toHaveLength(1);
+    expect(deps.dynamo.calls[0]?.Key.statKey).toBe("cc#FR");
+    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues).not.toHaveProperty(":pagePath");
+    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues).not.toHaveProperty(":source");
   });
 
   it("rejects forged country, source, device, and browser fields", async () => {
@@ -145,40 +148,49 @@ describe("aggregate measurement handler", () => {
     expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":country"]).toBe("ZZ");
   });
 
-  it("classifies referer, device, and browser and increments both counters for a landing", async () => {
+  it("adds one to the same country counter for repeated page views", async () => {
     const deps = dependencies();
     await handleMeasure(event({ pagePath: "/", landing: true }), deps);
+    await handleMeasure(event({ pagePath: "/about", landing: false }), deps);
     const expected = acceptAggregateMeasurement(
       { pagePath: "/", landing: true, consent: CONSENT },
-      { country: "FR", source: "search", deviceCategory: "desktop", browserCategory: "chrome", now: NOW },
+      { country: "FR", now: NOW },
     );
     expect(expected.ok).toBe(true);
     if (!expected.ok) return;
-    expect(deps.dynamo.calls.map((call) => call.Key)).toEqual([
-      { statDay: expected.measurement.statDay, statKey: expected.measurement.pageViewKey },
-      { statDay: expected.measurement.statDay, statKey: expected.measurement.visitKey },
-    ]);
+    expect(deps.dynamo.calls).toHaveLength(2);
     for (const call of deps.dynamo.calls) {
+      expect(call.Key).toEqual({ statDay: expected.measurement.statDay, statKey: "cc#FR" });
       expect(call.UpdateExpression).toBe(COUNTER_UPDATE_EXPRESSION);
       expect(call.UpdateExpression.startsWith("ADD #count :one")).toBe(true);
       expect(call.ExpressionAttributeValues[":one"]).toBe(1);
+      expect(call.ExpressionAttributeValues[":metric"]).toBe("page_view");
+      expect(call.ExpressionAttributeValues[":country"]).toBe("FR");
       expect(call.ExpressionAttributeValues[":expiresAt"]).toBe(expected.measurement.expiresAt);
-      expect(call.ExpressionAttributeNames["#count"]).toBe("count");
+      expect(JSON.stringify(call)).not.toContain(USER_AGENT);
+      expect(JSON.stringify(call)).not.toContain(SOURCE_IP);
     }
-    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":metric"]).toBe("page_view");
-    expect(deps.dynamo.calls[1]?.ExpressionAttributeValues[":metric"]).toBe("visit");
-    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":source"]).toBe("search");
-    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":deviceCategory"]).toBe("desktop");
-    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":browserCategory"]).toBe("chrome");
   });
 
-  it("increments only the page-view counter when the view is not a landing", async () => {
-    const deps = dependencies();
-    await handleMeasure(event({ pagePath: "/about", landing: false }), deps);
-    expect(deps.dynamo.calls).toHaveLength(1);
-    expect(deps.dynamo.calls[0]?.Key.statKey.startsWith("pv#")).toBe(true);
-    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":pagePath"]).toBe("/about");
-    expect(JSON.stringify(deps.dynamo.calls)).not.toContain("vs#");
+  it("passes a public IPv6 address to the country lookup and does not store it", async () => {
+    const deps = dependencies({
+      countryFor(ip) {
+        deps.seenIps.push(ip);
+        return ip === "2001:4860:4860::8888" ? "US" : undefined;
+      },
+    });
+    const response = await handleMeasure(
+      event(
+        { pagePath: "/", landing: false },
+        { requestContext: { requestId: "req-1", http: { method: "POST", sourceIp: "2001:4860:4860::8888" } } },
+      ),
+      deps,
+    );
+    expect(response.statusCode).toBe(202);
+    expect(deps.seenIps).toEqual(["2001:4860:4860::8888"]);
+    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":country"]).toBe("US");
+    expect(JSON.stringify(deps.dynamo.calls)).not.toContain("2001:4860:4860::8888");
+    expect(response.body).not.toContain("2001:4860:4860::8888");
   });
 
   it("does not increment a counter when analytics consent is missing", async () => {
@@ -232,24 +244,18 @@ describe("aggregate measurement handler", () => {
     expect(response.body).not.toContain(SOURCE_IP);
   });
 
-  it("returns 503 after a landing visit write fails and keeps the page-view write", async () => {
-    const calls: CounterUpdate[] = [];
+  it("stores ZZ when the country database cannot classify a public address", async () => {
     const deps = dependencies({
-      dynamo: {
-        calls,
-        async update(input) {
-          calls.push(input);
-          if (calls.length === 2) throw new Error(`visit failed for ${SOURCE_IP}`);
-        },
+      countryFor(ip) {
+        deps.seenIps.push(ip);
+        return undefined;
       },
     });
-    const response = await handleMeasure(event({ pagePath: "/", landing: true }), deps);
-    expect(response.statusCode).toBe(503);
-    expect(parsed(response)).toEqual({ code: "unavailable", retry: false });
-    expect(calls).toHaveLength(2);
-    expect(calls[0]?.ExpressionAttributeValues[":metric"]).toBe("page_view");
-    expect(calls[1]?.ExpressionAttributeValues[":metric"]).toBe("visit");
-    expect(JSON.stringify(deps.logs)).not.toContain(SOURCE_IP);
+    const response = await handleMeasure(event({ pagePath: "/", landing: false }), deps);
+    expect(response.statusCode).toBe(202);
+    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":country"]).toBe("ZZ");
+    expect(JSON.stringify(deps.dynamo.calls)).not.toContain(SOURCE_IP);
+    expect(response.body).not.toContain(SOURCE_IP);
   });
 });
 

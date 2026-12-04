@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { TOP_LIST_LIMIT } from "@/lib/analytics/report";
 import {
   aggregateStatistics,
   type AggregateCounterRow,
@@ -13,12 +12,7 @@ const LIVE = 2_000_000_000;
 function row(overrides: Partial<AggregateCounterRow> = {}): AggregateCounterRow {
   return {
     statDay: "2026-11-24",
-    metric: "page_view",
     country: "GB",
-    pagePath: "/contact",
-    source: "search",
-    deviceCategory: "mobile",
-    browserCategory: "safari",
     count: 1,
     expiresAt: LIVE,
     ...overrides,
@@ -26,89 +20,48 @@ function row(overrides: Partial<AggregateCounterRow> = {}): AggregateCounterRow 
 }
 
 describe("aggregate statistics", () => {
-  it("sums page views, visits, countries, pages, sources, devices, and browsers", () => {
+  it("sums page views by country and date", () => {
     const report = aggregateStatistics("2026-11-23", "2026-11-24", NOW, [
       row({ count: 2 }),
-      row({ metric: "visit", count: 1 }),
-      row({
-        country: "FR",
-        pagePath: "/about",
-        source: "direct",
-        deviceCategory: "desktop",
-        browserCategory: "firefox",
-      }),
-      row({
-        country: "DE",
-        pagePath: "/about",
-        source: "direct",
-        deviceCategory: "desktop",
-        browserCategory: "chrome",
-        count: 2,
-      }),
-      row({ metric: "visit", country: "DE", count: 3, pagePath: "/about", source: "direct" }),
-      row({ statDay: "2026-11-23", country: "US", source: "social", count: 4, pagePath: "/privacy" }),
+      row({ country: "FR", count: 1 }),
+      row({ country: "DE", count: 2 }),
+      row({ statDay: "2026-11-23", country: "US", count: 4 }),
+      row({ country: "ZZ", count: 1 }),
       row({ count: 9, expiresAt: 1 }),
       row({ statDay: "2026-11-22", count: 8 }),
-      row({ pagePath: "/admin", count: 7 }),
       row({ country: "England", count: 6 }),
       row({ count: 0 }),
     ]);
     expect(report.status).toBe("ok");
     if (report.status !== "ok") return;
-    expect(report.pageViews).toBe(9);
-    expect(report.visits).toBe(4);
+    expect(report.pageViews).toBe(10);
     expect(report.dates).toEqual(["2026-11-23", "2026-11-24"]);
     expect(report.partialDates).toEqual(["2026-11-24"]);
     expect(report.daily).toEqual([
-      { date: "2026-11-23", pageViews: 4, visits: 0, partial: false },
-      { date: "2026-11-24", pageViews: 5, visits: 4, partial: true },
+      { date: "2026-11-23", pageViews: 4, partial: false },
+      { date: "2026-11-24", pageViews: 6, partial: true },
     ]);
     expect(report.countries).toEqual([
-      { country: "US", pageViews: 4, visits: 0 },
-      { country: "DE", pageViews: 2, visits: 3 },
-      { country: "GB", pageViews: 2, visits: 1 },
-      { country: "FR", pageViews: 1, visits: 0 },
+      { country: "US", name: "United States", pageViews: 4, visits: 0, percentage: 40, unknown: false },
+      { country: "DE", name: "Germany", pageViews: 2, visits: 0, percentage: 20, unknown: false },
+      { country: "GB", name: "United Kingdom", pageViews: 2, visits: 0, percentage: 20, unknown: false },
+      { country: "FR", name: "France", pageViews: 1, visits: 0, percentage: 10, unknown: false },
+      { country: "ZZ", name: "Unknown", pageViews: 1, visits: 0, percentage: 10, unknown: true },
     ]);
-    expect(report.countriesOther).toEqual({ pageViews: 0, visits: 0 });
-    expect(report.paths).toEqual([
-      { name: "/privacy", count: 4 },
-      { name: "/about", count: 3 },
-      { name: "/contact", count: 2 },
-    ]);
-    expect(report.pathsOther).toBe(0);
-    expect(report.sources).toEqual({
-      direct: 3,
-      internal: 0,
-      search: 2,
-      social: 4,
-      referral: 0,
-      campaign: 0,
-    });
-    expect(report.devices).toEqual({ desktop: 3, mobile: 6, tablet: 0, other: 0 });
-    expect(report.browsers).toEqual({ chrome: 2, safari: 6, firefox: 1, edge: 0, other: 0 });
     expect(JSON.stringify(report)).not.toContain("visitor");
-    expect(JSON.stringify(report)).not.toContain("journey");
+    expect(JSON.stringify(report)).not.toContain("203.0.113");
   });
 
-  it("sorts equal country totals by country code and keeps the overflow in other", () => {
-    const rows = Array.from({ length: TOP_LIST_LIMIT + 1 }, (_, index) => {
-      const first = String.fromCharCode(65 + Math.floor(index / 26));
-      const second = String.fromCharCode(65 + (index % 26));
-      return row({
-        country: `${first}${second}`,
-        metric: index === TOP_LIST_LIMIT ? "visit" : "page_view",
-        count: index === TOP_LIST_LIMIT ? 4 : 1,
-      });
-    });
-    const report = aggregateStatistics("2026-11-24", "2026-11-24", NOW, rows);
+  it("sorts equal country totals by country code", () => {
+    const report = aggregateStatistics("2026-11-24", "2026-11-24", NOW, [
+      row({ country: "FR", count: 2 }),
+      row({ country: "DE", count: 2 }),
+      row({ country: "GB", count: 2 }),
+    ]);
     expect(report.status).toBe("ok");
     if (report.status !== "ok") return;
-    expect(report.countries).toHaveLength(TOP_LIST_LIMIT);
-    expect(report.countries[0]).toEqual({ country: "AA", pageViews: 1, visits: 0 });
-    expect(report.countries[TOP_LIST_LIMIT - 1]).toEqual({ country: "BX", pageViews: 1, visits: 0 });
-    expect(report.countriesOther).toEqual({ pageViews: 0, visits: 4 });
-    expect(report.pageViews).toBe(TOP_LIST_LIMIT);
-    expect(report.visits).toBe(4);
+    expect(report.countries.map((country) => country.country)).toEqual(["DE", "FR", "GB"]);
+    expect(report.pageViews).toBe(6);
   });
 
   it("marks a day partial at the retention boundary and drops a counter that has expired", () => {
@@ -117,21 +70,18 @@ describe("aggregate statistics", () => {
     expect(expiresAt).toBe(Math.floor(boundary.getTime() / 1000));
     const report = aggregateStatistics("2026-10-25", "2026-10-25", boundary, [
       row({ statDay: "2026-10-25", count: 5, expiresAt }),
-      row({ statDay: "2026-10-25", metric: "visit", count: 2, expiresAt: expiresAt + 1 }),
+      row({ statDay: "2026-10-25", country: "FR", count: 2, expiresAt: expiresAt + 1 }),
     ]);
     expect(report.status).toBe("ok");
     if (report.status !== "ok") return;
     expect(report.partialDates).toEqual(["2026-10-25"]);
-    expect(report.pageViews).toBe(0);
-    expect(report.visits).toBe(2);
-    expect(report.daily).toEqual([
-      { date: "2026-10-25", pageViews: 0, visits: 2, partial: true },
-    ]);
+    expect(report.pageViews).toBe(2);
+    expect(report.daily).toEqual([{ date: "2026-10-25", pageViews: 2, partial: true }]);
   });
 
   it("accepts the full 90-day London window and rejects a range outside it", () => {
     const full = aggregateStatistics("2026-08-27", "2026-11-24", NOW, [
-      row({ statDay: "2026-08-27", count: 1, pagePath: "/" }),
+      row({ statDay: "2026-08-27", count: 1 }),
       row({ statDay: "2026-11-24", count: 2 }),
     ]);
     expect(full.status).toBe("ok");
@@ -140,8 +90,8 @@ describe("aggregate statistics", () => {
     expect(full.dates[0]).toBe("2026-08-27");
     expect(full.dates[89]).toBe("2026-11-24");
     expect(full.pageViews).toBe(3);
-    expect(full.daily[0]).toEqual({ date: "2026-08-27", pageViews: 1, visits: 0, partial: false });
-    expect(full.daily[89]).toEqual({ date: "2026-11-24", pageViews: 2, visits: 0, partial: false });
+    expect(full.daily[0]).toEqual({ date: "2026-08-27", pageViews: 1, partial: false });
+    expect(full.daily[89]).toEqual({ date: "2026-11-24", pageViews: 2, partial: false });
 
     expect(aggregateStatistics("2026-08-26", "2026-11-24", NOW, [])).toEqual({
       status: "invalid_range",

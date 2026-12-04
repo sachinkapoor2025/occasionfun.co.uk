@@ -58,6 +58,19 @@ function reply(message: string, history: EnquiryTurn[] = []) {
 }
 
 describe("enquiry chatbot behaviour", () => {
+  it("answers who is on the team from the published team page", () => {
+    const overview = reply("Who is on the team?");
+    expect(overview).toContain("team page");
+    expect(overview).toContain("quality assurance");
+    expect(overview).toContain("not certificates");
+    expect(overview).toContain("not a member of the team");
+
+    const person = reply("Who is Priya Yadav?");
+    expect(person).toContain("Senior Software QA Analyst");
+    expect(person).toContain("7.5 years");
+    expect(person).toContain("not a certificate");
+  });
+
   it("answers who OccasionFun is from the published company record", () => {
     const text = reply("What is OccasionFun?");
     expect(text).toContain("17427098");

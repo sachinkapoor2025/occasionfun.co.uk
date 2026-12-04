@@ -48,13 +48,21 @@ export default function CookiesPage() {
               If you allow analytics, this website stores a first-party page view
               for pages you open afterwards. That record can include the page,
               the time, a coarse device and browser category,
-              the referring site name, and a random visitor reference stored in
-              this browser. While a page is visible it can also store active
+              the referring site name, and a random visitor reference and a
+              random session reference stored in this browser. While a page is
+              visible it can also store active
               time and a named action such as opening the contact form or the
               chatbot. It does not include form text, chat messages, or contact
               details. It does not include your IP address. Allowing analytics does not use
               Google Analytics, Google Tag Manager, or another third-party
               analytics service.
+            </p>
+            <p className="mt-3">
+              Aggregate page-view counts are not being collected. Allowing
+              analytics can still store the first-party page view described
+              above. The separate aggregate counter does not currently write
+              counts. The landing marker named below is reserved for aggregate
+              measurement, is not currently written, and contains no identifier.
             </p>
             <p className="mt-3">
               Choosing essential only stops further collection and removes the
@@ -119,7 +127,7 @@ export default function CookiesPage() {
                     <td className="py-3 pr-4">occasionfun-aggregate-landing</td>
                     <td className="py-3 pr-4">Analytics (session storage)</td>
                     <td className="py-3">
-                      Stores only the value 1 so the first page in a tab is counted once. It stores no identifier and is removed when analytics is withdrawn.
+                      Reserved for aggregate measurement. It is not currently written. It contains no identifier.
                     </td>
                   </tr>
                   <tr className="border-b border-slate-200 align-top">

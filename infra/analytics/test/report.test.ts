@@ -15,13 +15,9 @@ const SESSION = "22222222-2222-4222-8222-222222222222";
 function item(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     statDay: "2026-11-24",
-    statKey: "pv#GB#/contact#search#mobile#safari",
+    statKey: "cc#GB",
     metric: "page_view",
     country: "GB",
-    pagePath: "/contact",
-    source: "search",
-    deviceCategory: "mobile",
-    browserCategory: "safari",
     count: 1,
     expiresAt: LIVE,
     visitorId: VISITOR,
@@ -111,7 +107,7 @@ describe("aggregate report API", () => {
   });
 
   it("accepts the 90-day London window and rejects the day before it", async () => {
-    const dynamo = daysQuery([[item({ statDay: "2026-08-27", pagePath: "/", count: 1 })]]);
+    const dynamo = daysQuery([[item({ statDay: "2026-08-27", statKey: "cc#GB", count: 1 })]]);
     const full = await harness(adminEvent({ start: "2026-08-27", end: "2026-11-24" }), dynamo);
     expect(full.status).toBe(200);
     expect(full.body.pageViews).toBe(1);
@@ -139,26 +135,26 @@ describe("aggregate report API", () => {
         if (!startKey) {
           return { items: [item()], lastKey: { statDay, statKey: "a" } };
         }
-        return { items: [item({ count: 4, pagePath: "/about", statKey: "b" })] };
+        return { items: [item({ count: 4, country: "FR", statKey: "cc#FR" })] };
       },
     };
     const result = await harness(adminEvent({ start: "2026-11-24", end: "2026-11-24" }), dynamo);
     expect(seen).toEqual(["first", "next"]);
     expect(result.status).toBe(200);
     expect(result.body.pageViews).toBe(5);
-    expect(result.body.paths).toEqual([
-      { name: "/about", count: 4 },
-      { name: "/contact", count: 1 },
+    expect(result.body.countries).toEqual([
+      { country: "FR", name: "France", pageViews: 4, visits: 0, percentage: 80, unknown: false },
+      { country: "GB", name: "United Kingdom", pageViews: 1, visits: 0, percentage: 20, unknown: false },
     ]);
   });
 
-  it("drops an expired counter and keeps a later visit on the same day", async () => {
+  it("drops an expired country counter and keeps a later one on the same day", async () => {
     const boundary = new Date("2027-01-22T23:00:00.000Z");
     const expiresAt = retentionInstant("2026-10-25");
     const dynamo = daysQuery([
       [
         item({ statDay: "2026-10-25", count: 5, expiresAt }),
-        item({ statDay: "2026-10-25", metric: "visit", count: 2, expiresAt: expiresAt + 1 }),
+        item({ statDay: "2026-10-25", country: "FR", statKey: "cc#FR", count: 2, expiresAt: expiresAt + 1 }),
       ],
     ]);
     const logs: ReportLog[] = [];
@@ -170,25 +166,23 @@ describe("aggregate report API", () => {
     });
     const body = JSON.parse(response.body) as {
       pageViews: number;
-      visits: number;
       partialDates: string[];
-      daily: Array<{ date: string; pageViews: number; visits: number; partial: boolean }>;
+      daily: Array<{ date: string; pageViews: number; partial: boolean }>;
     };
     expect(response.statusCode).toBe(200);
-    expect(body.pageViews).toBe(0);
-    expect(body.visits).toBe(2);
+    expect(body.pageViews).toBe(2);
     expect(body.partialDates).toEqual(["2026-10-25"]);
-    expect(body.daily).toEqual([{ date: "2026-10-25", pageViews: 0, visits: 2, partial: true }]);
+    expect(body.daily).toEqual([{ date: "2026-10-25", pageViews: 2, partial: true }]);
   });
 
   it("returns an empty period when the table has no counters", async () => {
     const result = await harness(adminEvent({ start: "2026-11-24", end: "2026-11-24" }));
     expect(result.status).toBe(200);
     expect(result.body.pageViews).toBe(0);
-    expect(result.body.visits).toBe(0);
-    expect(result.body.daily).toEqual([{ date: "2026-11-24", pageViews: 0, visits: 0, partial: false }]);
+    expect(result.body.daily).toEqual([{ date: "2026-11-24", pageViews: 0, partial: false }]);
     expect(result.body.countries).toEqual([]);
-    expect(result.body.paths).toEqual([]);
+    expect(result.body.countriesOther).toEqual({ pageViews: 0, visits: 0 });
+    expect(result.body).not.toHaveProperty("paths");
   });
 
   it("returns totals only and leaves identifiers out of the body and the log", async () => {
@@ -197,9 +191,9 @@ describe("aggregate report API", () => {
     const encoded = JSON.stringify(result.body) + JSON.stringify(result.logs);
     expect(result.status).toBe(200);
     expect(result.body.pageViews).toBe(1);
-    expect(result.body.sources).toMatchObject({ search: 1 });
-    expect(result.body.devices).toMatchObject({ mobile: 1 });
-    expect(result.body.browsers).toMatchObject({ safari: 1 });
+    expect(result.body.countries).toEqual([
+      { country: "GB", name: "United Kingdom", pageViews: 1, visits: 0, percentage: 100, unknown: false },
+    ]);
     expect(encoded).not.toContain(VISITOR);
     expect(encoded).not.toContain(SESSION);
     expect(encoded).not.toContain("203.0.113.10");

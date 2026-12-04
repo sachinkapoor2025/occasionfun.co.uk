@@ -209,6 +209,8 @@ Repository secrets, already expected:
 | `AWS_ACCESS_KEY_ID` | Existing key for IAM user `occasionfun-github-deploy`. Used by `deploy-demo` and `deploy-production`. |
 | `AWS_SECRET_ACCESS_KEY` | Matching secret key. Used by both jobs. |
 
+The identity policy for that user is the customer-managed policy `OccasionFunGitHubDemoDeploymentPolicy`. Its source of truth is `infra/iam/occasionfun-github-demo-deployment-policy.json`. Workflows and deploy scripts do not create or update it. It allows `lambda:GetPolicy` only on `occasionfun-co-uk-chat-idle` and `occasionfun-co-uk-chat-dispatch`, and `events:DescribeRule` only on the rules with those names.
+
 The workflows do not print those values. Do not create an OIDC role for this path.
 
 Repository variable, not set by this repository:

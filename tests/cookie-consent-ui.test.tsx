@@ -392,6 +392,13 @@ describe("cookie and privacy notices", () => {
     expect(screen.getByText("occasionfun-enquiry-chat")).toBeVisible();
     expect(screen.getByText("occasionfun-enquiry-chat-transcript")).toBeVisible();
     expect(screen.getAllByText(/legal review/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Aggregate page-view counts are not being collected/i)).toBeVisible();
+    expect(screen.getByText(/random visitor reference and a random session reference/i)).toBeVisible();
+    expect(screen.getByText(/does not currently write counts/i)).toBeVisible();
+    expect(screen.getAllByText(/Reserved for aggregate measurement/i)).toHaveLength(2);
+    expect(screen.getAllByText(/not currently written/i)).toHaveLength(2);
+    expect(screen.getAllByText(/contains no identifier/i)).toHaveLength(2);
+    expect(screen.queryByText(/Stores only the value 1/i)).not.toBeInTheDocument();
   });
 
   it("does not claim that the contact service stores an IP address for rate limiting", () => {
@@ -401,6 +408,10 @@ describe("cookie and privacy notices", () => {
     expect(screen.queryByText(/not active/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/network identifiers used for rate limiting/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Review required/i)).toBeVisible();
+    expect(screen.getByText(/random visitor reference and a random session reference/i)).toBeVisible();
+    expect(screen.getByText(/does not currently write counts/i)).toBeVisible();
+    expect(screen.getByText(/Country is not measured/i)).toBeVisible();
+    expect(screen.getByText(/still a draft and needs legal review/i)).toBeVisible();
   });
 });
 

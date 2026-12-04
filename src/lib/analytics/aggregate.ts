@@ -1,28 +1,19 @@
 /**
  * Identifier-free aggregate measurement.
  * The request body carries a page path, a landing flag, and a consent
- * record. The consent record is checked and then discarded. Country,
- * source, device, and browser are supplied by the server.
+ * record. The page path is checked and then discarded. The landing flag
+ * is checked and then discarded. The consent record is checked and then
+ * discarded. The stored counter is the London date and country only.
  * No AWS calls and no browser storage.
  */
 
-import {
-  BROWSER_VALUES,
-  DEVICE_VALUES,
-  SOURCE_VALUES,
-  analyticsConsentGranted,
-  normalisePagePath,
-  type BrowserCategory,
-  type DeviceCategory,
-  type TrafficSource,
-} from "./event-core";
+import { analyticsConsentGranted, normalisePagePath } from "./event-core";
 import { londonDate, retentionInstant } from "./dates";
 
 export const UNKNOWN_COUNTRY = "ZZ";
-export const AGGREGATE_METRICS = ["page_view", "visit"] as const;
+export const AGGREGATE_METRICS = ["page_view"] as const;
+export const COUNTRY_COUNTER_PREFIX = "cc";
 
-const PAGE_VIEW_PREFIX = "pv";
-const VISIT_PREFIX = "vs";
 const COUNTRY_PATTERN = /^[A-Za-z]{2}$/;
 
 const ALLOWED_BODY_KEYS = new Set(["pagePath", "landing", "consent"]);
@@ -65,33 +56,18 @@ export type AggregateRejectReason =
   | "invalid_path"
   | "invalid_landing"
   | "invalid_country"
-  | "invalid_source"
-  | "invalid_device"
-  | "invalid_browser"
   | "invalid_consent";
-
-export type AggregateDimensions = {
-  pagePath: string;
-  country: string;
-  source: TrafficSource;
-  deviceCategory: DeviceCategory;
-  browserCategory: BrowserCategory;
-};
 
 export type AggregateServerContext = {
   country: unknown;
-  source: unknown;
-  deviceCategory: unknown;
-  browserCategory: unknown;
   now: Date;
 };
 
-export type AggregateMeasurement = AggregateDimensions & {
-  landing: boolean;
+export type AggregateMeasurement = {
+  country: string;
   statDay: string;
   expiresAt: number;
-  pageViewKey: string;
-  visitKey: string | null;
+  counterKey: string;
 };
 
 export type AggregateAcceptance =
@@ -101,11 +77,6 @@ export type AggregateAcceptance =
 export type CountryCodeResult =
   | { ok: true; country: string }
   | { ok: false; reason: "invalid_country" };
-
-const KEY_PREFIX: Record<AggregateMetric, string> = {
-  page_view: PAGE_VIEW_PREFIX,
-  visit: VISIT_PREFIX,
-};
 
 /**
  * Absent country becomes ZZ. Any other value must be two letters.
@@ -121,19 +92,11 @@ export function normaliseCountryCode(value: unknown): CountryCodeResult {
   return { ok: true, country: value.toUpperCase() };
 }
 
-export function counterKey(metric: AggregateMetric, dimensions: AggregateDimensions): string {
-  const parts = [
-    KEY_PREFIX[metric],
-    dimensions.country,
-    dimensions.pagePath,
-    dimensions.source,
-    dimensions.deviceCategory,
-    dimensions.browserCategory,
-  ];
-  if (parts.some((part) => part.length === 0 || part.includes("#"))) {
+export function countryCounterKey(country: string): string {
+  if (!/^[A-Z]{2}$/.test(country)) {
     throw new Error("aggregate counter key part is not safe");
   }
-  return parts.join("#");
+  return `${COUNTRY_COUNTER_PREFIX}#${country}`;
 }
 
 export function acceptAggregateMeasurement(
@@ -157,36 +120,15 @@ export function acceptAggregateMeasurement(
 
   const country = normaliseCountryCode(context.country);
   if (!country.ok) return country;
-  const source = enumValue(context.source, SOURCE_VALUES);
-  if (!source) return { ok: false, reason: "invalid_source" };
-  const deviceCategory = enumValue(context.deviceCategory, DEVICE_VALUES);
-  if (!deviceCategory) return { ok: false, reason: "invalid_device" };
-  const browserCategory = enumValue(context.browserCategory, BROWSER_VALUES);
-  if (!browserCategory) return { ok: false, reason: "invalid_browser" };
 
-  const dimensions: AggregateDimensions = {
-    pagePath,
-    country: country.country,
-    source,
-    deviceCategory,
-    browserCategory,
-  };
   const statDay = londonDate(context.now);
   return {
     ok: true,
     measurement: {
-      ...dimensions,
-      landing: record.landing,
+      country: country.country,
       statDay,
       expiresAt: retentionInstant(statDay),
-      pageViewKey: counterKey("page_view", dimensions),
-      visitKey: record.landing ? counterKey("visit", dimensions) : null,
+      counterKey: countryCounterKey(country.country),
     },
   };
-}
-
-function enumValue<T extends string>(value: unknown, allowed: readonly T[]): T | null {
-  if (typeof value !== "string") return null;
-  const lower = value.toLowerCase();
-  return allowed.find((item) => item === lower) ?? null;
 }

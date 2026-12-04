@@ -20,6 +20,7 @@ async function main() {
   const routes = [
     "/",
     "/about/",
+    "/team/",
     "/services/",
     "/our-work/",
     "/services/software-development/",

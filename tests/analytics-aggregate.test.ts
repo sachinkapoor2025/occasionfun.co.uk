@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   acceptAggregateMeasurement,
-  counterKey,
+  countryCounterKey,
   normaliseCountryCode,
   UNKNOWN_COUNTRY,
-  type AggregateDimensions,
   type AggregateServerContext,
 } from "@/lib/analytics/aggregate";
 import { retentionInstant } from "@/lib/analytics/dates";
@@ -25,58 +24,39 @@ function measured(fields: Record<string, unknown>): Record<string, unknown> {
 function context(overrides: Partial<AggregateServerContext> = {}): AggregateServerContext {
   return {
     country: "gb",
-    source: "search",
-    deviceCategory: "mobile",
-    browserCategory: "safari",
     now: WINTER,
     ...overrides,
   };
 }
 
-function dimensions(overrides: Partial<AggregateDimensions> = {}): AggregateDimensions {
-  return {
-    pagePath: "/contact",
-    country: "GB",
-    source: "search",
-    deviceCategory: "mobile",
-    browserCategory: "safari",
-    ...overrides,
-  };
-}
-
 describe("aggregate measurement", () => {
-  it("accepts a page path and landing flag and builds both counter keys", () => {
-    const accepted = acceptAggregateMeasurement(
-      measured({ pagePath: "/contact/", landing: true }),
-      context({ source: "Search", deviceCategory: "Mobile", browserCategory: "Safari" }),
-    );
+  it("stores a date-and-country counter and discards the page path", () => {
+    const accepted = acceptAggregateMeasurement(measured({ pagePath: "/contact/", landing: true }), context());
     expect(accepted.ok).toBe(true);
     if (!accepted.ok) return;
-    const dims = dimensions();
     expect(accepted.measurement).toEqual({
-      ...dims,
-      landing: true,
+      country: "GB",
       statDay: "2026-11-24",
       expiresAt: retentionInstant("2026-11-24"),
-      pageViewKey: counterKey("page_view", dims),
-      visitKey: counterKey("visit", dims),
+      counterKey: countryCounterKey("GB"),
     });
-    expect(accepted.measurement.pageViewKey).toBe("pv#GB#/contact#search#mobile#safari");
-    expect(accepted.measurement.visitKey).toBe("vs#GB#/contact#search#mobile#safari");
+    expect(accepted.measurement.counterKey).toBe("cc#GB");
+    expect(accepted.measurement).not.toHaveProperty("pagePath");
     expect(accepted.measurement).not.toHaveProperty("visitorId");
     expect(accepted.measurement).not.toHaveProperty("sessionId");
-    expect(accepted.measurement).not.toHaveProperty("eventId");
     expect(accepted.measurement).not.toHaveProperty("consent");
     expect(JSON.stringify(accepted.measurement)).not.toContain("203.0.113.50");
   });
 
-  it("omits the visit key when the view is not a landing", () => {
-    const accepted = acceptAggregateMeasurement(measured({ pagePath: "/", landing: false }), context({ country: undefined }));
-    expect(accepted.ok).toBe(true);
-    if (!accepted.ok) return;
-    expect(accepted.measurement.country).toBe(UNKNOWN_COUNTRY);
-    expect(accepted.measurement.pageViewKey).toBe("pv#ZZ#/#search#mobile#safari");
-    expect(accepted.measurement.visitKey).toBeNull();
+  it("uses the same country key for another page and stores ZZ when the country is missing", () => {
+    const first = acceptAggregateMeasurement(measured({ pagePath: "/", landing: true }), context({ country: undefined }));
+    const second = acceptAggregateMeasurement(measured({ pagePath: "/about", landing: false }), context({ country: undefined }));
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+    expect(first.measurement.country).toBe(UNKNOWN_COUNTRY);
+    expect(first.measurement.counterKey).toBe("cc#ZZ");
+    expect(second.measurement.counterKey).toBe(first.measurement.counterKey);
   });
 
   it("keeps the same key for the same dimensions and moves the London day at midnight", () => {
@@ -91,7 +71,8 @@ describe("aggregate measurement", () => {
     expect(before.ok).toBe(true);
     expect(after.ok).toBe(true);
     if (!before.ok || !after.ok) return;
-    expect(before.measurement.pageViewKey).toBe(after.measurement.pageViewKey);
+    expect(before.measurement.counterKey).toBe("cc#FR");
+    expect(after.measurement.counterKey).toBe("cc#FR");
     expect(before.measurement.statDay).toBe("2026-07-15");
     expect(after.measurement.statDay).toBe("2026-07-16");
     expect(before.measurement.expiresAt).toBe(retentionInstant("2026-07-15"));
@@ -206,19 +187,4 @@ describe("aggregate measurement", () => {
     ).toEqual({ ok: false, reason: "invalid_consent" });
   });
 
-  it("rejects a source, device, or browser outside the existing enums", () => {
-    const body = measured({ pagePath: "/contact", landing: false });
-    expect(acceptAggregateMeasurement(body, context({ source: "email" }))).toEqual({
-      ok: false,
-      reason: "invalid_source",
-    });
-    expect(acceptAggregateMeasurement(body, context({ deviceCategory: "phone" }))).toEqual({
-      ok: false,
-      reason: "invalid_device",
-    });
-    expect(acceptAggregateMeasurement(body, context({ browserCategory: "opera" }))).toEqual({
-      ok: false,
-      reason: "invalid_browser",
-    });
-  });
 });

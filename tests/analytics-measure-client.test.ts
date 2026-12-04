@@ -61,7 +61,7 @@ function clientFor(options: {
       (async (url, raw) => {
         urls.push(url);
         calls.push(raw);
-        return { status: 204 };
+        return { status: 202 };
       }),
     getPathname: () => pathname,
     getStorage: options.getStorage,
@@ -118,9 +118,6 @@ describe("aggregate measure client", () => {
     expect(calls[0]).not.toMatch(/visitor|session|eventId|utm|referrer|userAgent|country|\bip\b/i);
     const accepted = acceptAggregateMeasurement(parsed, {
       country: "GB",
-      source: "direct",
-      deviceCategory: "desktop",
-      browserCategory: "chrome",
       now: NOW,
     });
     expect(accepted.ok).toBe(true);
@@ -189,7 +186,7 @@ describe("aggregate measure client", () => {
     const first = client.record();
     const second = client.record();
     await waitFor(() => expect(calls).toHaveLength(1));
-    release({ status: 204 });
+    release({ status: 202 });
     expect(await first).toBe("sent");
     expect(await second).toBe("skipped");
     expect(calls).toHaveLength(1);
@@ -215,15 +212,15 @@ describe("aggregate measure client", () => {
     expect(attempts).toBe(2);
   });
 
-  it("does not retry HTTP 204", async () => {
+  it("does not report a disabled HTTP 204 as a collected page view", async () => {
     let attempts = 0;
     const { client } = clientFor({
       fetchMeasure: async () => {
         attempts += 1;
-        return { status: 204 };
+        return { status: 204, code: "disabled" };
       },
     });
-    expect(await client.record()).toBe("sent");
+    expect(await client.record()).toBe("disabled");
     expect(await client.record()).toBe("skipped");
     expect(attempts).toBe(1);
   });
@@ -314,11 +311,14 @@ describe("aggregate measure client", () => {
   });
 
   it("posts the two-field body once with no referrer and no abort signal", async () => {
-    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<{ status: number }>>(
-      async () => ({ status: 204 }),
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
+      async () => new Response(null, { status: 204 }),
     );
     vi.stubGlobal("fetch", fetchMock);
-    await postMeasure(ENDPOINT, JSON.stringify({ pagePath: "/contact", landing: true }));
+    await expect(postMeasure(ENDPOINT, JSON.stringify({ pagePath: "/contact", landing: true }))).resolves.toEqual({
+      status: 204,
+      code: "disabled",
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(ENDPOINT);
@@ -348,7 +348,7 @@ describe("aggregate measure component", () => {
       endpoint: ENDPOINT,
       fetchMeasure: async (_url, raw) => {
         calls.push(raw);
-        return { status: 204 };
+        return { status: 202 };
       },
       getPathname: () => window.location.pathname,
     });

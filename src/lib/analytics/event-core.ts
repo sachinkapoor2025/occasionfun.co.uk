@@ -61,6 +61,7 @@ const FIXED_PATHS = [
   "/privacy",
   "/public-sector",
   "/services",
+  "/team",
   "/technology-partner",
   "/terms",
   "/trust",

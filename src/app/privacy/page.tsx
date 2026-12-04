@@ -60,7 +60,8 @@ export default function PrivacyPage() {
               If you allow analytics, this website stores a first-party page
               view after that choice. The record can include the page, the time,
               a coarse device and browser category, the referring site name, and
-              a random visitor reference. It does not include your IP address,
+              a random visitor reference and a random session reference. It does
+              not include your IP address,
               precise location, or a device fingerprint. This website does not
               use Google Analytics or Google Tag Manager.
             </p>
@@ -71,6 +72,11 @@ export default function PrivacyPage() {
               immediately delete a record already stored. This notice is still a
               draft and needs legal review. A reviewed lawful basis, processor
               list, and international-transfer statement are not stated here.
+            </p>
+            <p className="mt-3">
+              A separate aggregate counter, which does not store the visitor
+              reference or the session reference, is not being collected and
+              does not currently write counts. Country is not measured.
             </p>
           </section>
 

@@ -212,15 +212,9 @@ describe("aggregate summary client", () => {
     requestId: "req-1",
     period: { start: "2026-11-24", end: "2026-11-24", timeZone: "Europe/London" },
     pageViews: 2,
-    visits: 1,
-    daily: [{ date: "2026-11-24", pageViews: 2, visits: 1, partial: false }],
-    countries: [{ country: "GB", pageViews: 2, visits: 1 }],
+    daily: [{ date: "2026-11-24", pageViews: 2, partial: false }],
+    countries: [{ country: "GB", name: "United Kingdom", pageViews: 2, visits: 0, percentage: 100, unknown: false }],
     countriesOther: { pageViews: 0, visits: 0 },
-    paths: [{ name: "/contact", count: 2 }],
-    pathsOther: 0,
-    sources: { direct: 0, internal: 0, search: 2, social: 0, referral: 0, campaign: 0 },
-    devices: { desktop: 0, mobile: 2, tablet: 0, other: 0 },
-    browsers: { chrome: 0, safari: 2, firefox: 0, edge: 0, other: 0 },
     partialDates: [],
     visitorId: "11111111-1111-4111-8111-111111111111",
   };
@@ -233,7 +227,7 @@ describe("aggregate summary client", () => {
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
     expect(result.report.pageViews).toBe(2);
-    expect(result.report.visits).toBe(1);
+    expect(result.report.countries[0]?.name).toBe("United Kingdom");
     expect(result.report).not.toHaveProperty("visitorId");
     const [url, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
     expect(url.pathname).toBe("/analytics/summary");

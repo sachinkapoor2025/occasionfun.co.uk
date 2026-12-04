@@ -24,15 +24,9 @@ function emptyReport(overrides: Partial<AggregateReport> = {}): AggregateReport 
   return {
     period: { start: "2026-11-18", end: "2026-11-24", timeZone: "Europe/London" },
     pageViews: 0,
-    visits: 0,
-    daily: [{ date: "2026-11-24", pageViews: 0, visits: 0, partial: false }],
+    daily: [{ date: "2026-11-24", pageViews: 0, partial: false }],
     countries: [],
     countriesOther: { pageViews: 0, visits: 0 },
-    paths: [],
-    pathsOther: 0,
-    sources: { direct: 0, internal: 0, search: 0, social: 0, referral: 0, campaign: 0 },
-    devices: { desktop: 0, mobile: 0, tablet: 0, other: 0 },
-    browsers: { chrome: 0, safari: 0, firefox: 0, edge: 0, other: 0 },
     partialDates: [],
     ...overrides,
   };
@@ -42,7 +36,6 @@ function dailySeries(count: number): AggregateDaily[] {
   return Array.from({ length: count }, (_, index) => ({
     date: `2026-10-${String(index + 1).padStart(2, "0")}`,
     pageViews: index + 1,
-    visits: 1,
     partial: false,
   }));
 }
@@ -162,28 +155,23 @@ describe("aggregate analytics board", () => {
       status: "ok",
       report: emptyReport({
         pageViews: 4,
-        visits: 1,
-        daily: [{ date: "2026-11-24", pageViews: 4, visits: 1, partial: false }],
-        countries: [{ country: "GB", pageViews: 4, visits: 1 }],
-        paths: [{ name: "/contact", count: 4 }],
-        sources: { direct: 0, internal: 0, search: 4, social: 0, referral: 0, campaign: 0 },
-        devices: { desktop: 0, mobile: 4, tablet: 0, other: 0 },
-        browsers: { chrome: 0, safari: 4, firefox: 0, edge: 0, other: 0 },
+        daily: [{ date: "2026-11-24", pageViews: 4, partial: false }],
+        countries: [
+          { country: "GB", name: "United Kingdom", pageViews: 3, visits: 0, percentage: 75, unknown: false },
+          { country: "ZZ", name: "Unknown", pageViews: 1, visits: 0, percentage: 25, unknown: true },
+        ],
       }),
     });
     renderBoard();
     const views = (await screen.findByRole("heading", { name: "Page views" })).closest("article");
-    const visits = screen.getByRole("heading", { name: "Landing visits" }).closest("article");
     expect(views).toHaveTextContent("4");
-    expect(visits).toHaveTextContent("1");
+    expect(screen.getByText("United Kingdom")).toBeVisible();
     expect(screen.getByText("GB")).toBeVisible();
-    expect(screen.getAllByText("/contact")).toHaveLength(2);
-    expect(screen.getByText("Search")).toBeVisible();
-    expect(screen.getByText("Mobile")).toBeVisible();
-    expect(screen.getByText("Safari")).toBeVisible();
-    expect(screen.queryByText("Direct")).toBeNull();
-    expect(screen.queryByText("Desktop")).toBeNull();
-    expect(screen.queryByText("Chrome")).toBeNull();
+    expect(screen.getByText("75%")).toBeVisible();
+    expect(screen.getByText("Unknown")).toBeVisible();
+    expect(screen.getByText("ZZ")).toBeVisible();
+    expect(screen.getByText(/Unknown is not a country/)).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Landing visits" })).toBeNull();
     expect(screen.queryByText("No analytics data available for this period.")).toBeNull();
   });
 
@@ -194,12 +182,6 @@ describe("aggregate analytics board", () => {
     expect(screen.getByRole("heading", { name: "Page views" }).closest("article")).toHaveTextContent("0");
     expect(screen.queryByRole("heading", { name: "Daily traffic" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Countries" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Most visited pages" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Traffic sources" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Device categories" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Browser categories" })).toBeNull();
-    expect(screen.queryByText("Direct")).toBeNull();
-    expect(screen.queryByText("Chrome")).toBeNull();
     expect(screen.queryByText("GB")).toBeNull();
   });
 
@@ -207,8 +189,8 @@ describe("aggregate analytics board", () => {
     fetchAggregateSummary.mockResolvedValue({
       status: "ok",
       report: emptyReport({
-        visits: 1,
-        countries: [{ country: "GB", pageViews: 0, visits: 1 }],
+        pageViews: 1,
+        countries: [{ country: "GB", name: "United Kingdom", pageViews: 1, visits: 0, percentage: 100, unknown: false }],
       }),
     });
     renderBoard();
@@ -242,7 +224,7 @@ describe("aggregate analytics board", () => {
     const daily = dailySeries(25);
     fetchAggregateSummary.mockResolvedValue({
       status: "ok",
-      report: emptyReport({ pageViews: 25, visits: 25, daily }),
+      report: emptyReport({ pageViews: 25, daily }),
     });
     renderBoard();
     const table = () => screen.getByRole("heading", { name: "Daily traffic" }).closest("section") as HTMLElement;
@@ -287,7 +269,7 @@ describe("aggregate analytics board", () => {
     const daily = dailySeries(25);
     fetchAggregateSummary.mockResolvedValue({
       status: "ok",
-      report: emptyReport({ pageViews: 25, visits: 25, daily }),
+      report: emptyReport({ pageViews: 25, daily }),
     });
     renderBoard();
     expect(await screen.findByText("Daily traffic page 1 of 3")).toBeVisible();

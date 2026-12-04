@@ -7,8 +7,8 @@
 
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, QueryCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
+import { countryCounterKey } from "@/lib/analytics/aggregate";
 import type { AggregateCounterRow } from "@/lib/analytics/aggregate-report";
-import type { BrowserCategory, DeviceCategory, TrafficSource } from "@/lib/analytics/event-core";
 
 export const MAX_PAGES_PER_DAY = 50;
 
@@ -55,25 +55,20 @@ export async function readCounterRows(
  * Any other attribute on the item is left behind.
  */
 export function counterRowFromItem(item: Record<string, unknown>): AggregateCounterRow | null {
-  const metric = item.metric === "page_view" || item.metric === "visit" ? item.metric : null;
-  if (!metric || typeof item.statDay !== "string") return null;
-  if (typeof item.country !== "string" || typeof item.pagePath !== "string") return null;
-  if (
-    typeof item.source !== "string" ||
-    typeof item.deviceCategory !== "string" ||
-    typeof item.browserCategory !== "string"
-  ) {
+  if (item.metric !== "page_view" || typeof item.statDay !== "string" || typeof item.country !== "string") {
     return null;
   }
   if (typeof item.count !== "number" || typeof item.expiresAt !== "number") return null;
+  let expectedKey = "";
+  try {
+    expectedKey = countryCounterKey(item.country);
+  } catch {
+    return null;
+  }
+  if (item.statKey !== expectedKey) return null;
   return {
     statDay: item.statDay,
-    metric,
     country: item.country,
-    pagePath: item.pagePath,
-    source: item.source as TrafficSource,
-    deviceCategory: item.deviceCategory as DeviceCategory,
-    browserCategory: item.browserCategory as BrowserCategory,
     count: item.count,
     expiresAt: item.expiresAt,
   };

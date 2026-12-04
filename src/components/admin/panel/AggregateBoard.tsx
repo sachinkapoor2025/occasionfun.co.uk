@@ -8,7 +8,6 @@ import {
   type AggregateReport,
 } from "@/lib/admin/api";
 import { addLondonDays, londonDate, reportingWindow, validateReportRange } from "@/lib/analytics/dates";
-import { BROWSER_VALUES, DEVICE_VALUES, SOURCE_VALUES } from "@/lib/analytics/event-core";
 
 const RANGE_MESSAGE: Record<AggregateRangeReason, string> = {
   invalid_date: "Enter a real start and end date.",
@@ -16,30 +15,6 @@ const RANGE_MESSAGE: Record<AggregateRangeReason, string> = {
   outside_window: "Dates must fall inside the latest 90 London dates.",
   too_long: "The range cannot be longer than 90 London dates.",
 };
-
-const SOURCE_LABEL = {
-  direct: "Direct",
-  internal: "Internal",
-  search: "Search",
-  social: "Social",
-  referral: "Referral",
-  campaign: "Campaign",
-} as const;
-
-const DEVICE_LABEL = {
-  desktop: "Desktop",
-  mobile: "Mobile",
-  tablet: "Tablet",
-  other: "Other",
-} as const;
-
-const BROWSER_LABEL = {
-  chrome: "Chrome",
-  safari: "Safari",
-  firefox: "Firefox",
-  edge: "Edge",
-  other: "Other",
-} as const;
 
 const PERIOD_OPTIONS = [
   { id: "7", label: "Last 7 days", days: 7 },
@@ -166,7 +141,7 @@ export function AggregateBoard({
         <div>
           <h2 className="font-display text-2xl text-navy-900">Aggregate Analytics</h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-            Identifier-free page-view and landing-visit counters. These are not consent-based unique visitors and they are not total website visitors.
+            Page views by country for the selected London dates. These counts are not individual visitors.
           </p>
         </div>
         <div className="w-full space-y-3 xl:max-w-xl">
@@ -260,14 +235,9 @@ function inclusiveLondonRange(days: number, clock: Date): { start: string; end: 
 }
 
 function reportHasStoredCounts(report: AggregateReport): boolean {
-  if (report.pageViews > 0 || report.visits > 0 || report.pathsOther > 0) return true;
-  if (report.countriesOther.pageViews > 0 || report.countriesOther.visits > 0) return true;
-  if (report.daily.some((day) => day.pageViews > 0 || day.visits > 0)) return true;
-  if (report.countries.some((country) => country.pageViews > 0 || country.visits > 0)) return true;
-  if (report.paths.some((path) => path.count > 0)) return true;
-  return [report.sources, report.devices, report.browsers].some((group) =>
-    Object.values(group).some((count) => count > 0),
-  );
+  if (report.pageViews > 0) return true;
+  if (report.daily.some((day) => day.pageViews > 0)) return true;
+  return report.countries.some((country) => country.pageViews > 0);
 }
 
 function ReportView({
@@ -282,68 +252,51 @@ function ReportView({
   measurementEnabled: boolean;
 }) {
   const stored = reportHasStoredCounts(report);
-  const countryRows = positiveRows([
-    ...report.countries
-      .filter((country) => country.pageViews > 0 || country.visits > 0)
-      .map((country) => [country.country, country.pageViews, country.visits]),
-    ...(report.countriesOther.pageViews > 0 || report.countriesOther.visits > 0
-      ? [["Other countries", report.countriesOther.pageViews, report.countriesOther.visits]]
-      : []),
-  ]);
-  const pathRows = positiveRows([
-    ...report.paths.filter((path) => path.count > 0).map((path) => [path.name, path.count]),
-    ...(report.pathsOther > 0 ? [["Other pages", report.pathsOther]] : []),
-  ]);
-  const sourceRows = positiveRows(SOURCE_VALUES.map((source) => [SOURCE_LABEL[source], report.sources[source]]));
-  const deviceRows = positiveRows(DEVICE_VALUES.map((device) => [DEVICE_LABEL[device], report.devices[device]]));
-  const browserRows = positiveRows(BROWSER_VALUES.map((browser) => [BROWSER_LABEL[browser], report.browsers[browser]]));
-  const dailyRows = stored ? report.daily.map((day) => [day.date, day.pageViews, day.visits, day.partial ? "Partial" : "Complete"]) : [];
-  const tableCount = [dailyRows, countryRows, pathRows, sourceRows, deviceRows, browserRows].filter((rows) => rows.length > 0).length;
-
-  const averageDaily = report.daily.length > 0 ? Math.round(report.pageViews / report.daily.length) : null;
-  const topPage = report.paths.filter((path) => path.count > 0).sort((left, right) => right.count - left.count)[0];
+  const countryRows = report.countries
+    .filter((country) => country.pageViews > 0)
+    .map((country) => [
+      country.name ?? country.country,
+      country.country,
+      country.pageViews,
+      formatShare(country.percentage ?? 0),
+    ]);
+  const dailyRows = stored
+    ? report.daily
+        .filter((day) => day.pageViews > 0 || day.partial)
+        .map((day) => [day.date, day.pageViews, day.partial ? "Partial" : "Complete"])
+    : [];
+  const tableCount = [dailyRows, countryRows].filter((rows) => rows.length > 0).length;
   const disabled = !measurementEnabled && !stored;
+  const unknown = report.countries.find((country) => country.unknown === true && country.pageViews > 0);
 
   return (
     <div className="space-y-6">
-      <section className="rounded-lg border border-slate-200 bg-surface px-4 py-4 text-sm leading-6 text-slate-600">
-        <h3 className="text-sm font-semibold text-navy-900">Not available in this report</h3>
-        <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>Sessions, operating system, active engagement, and the conversion funnel.</li>
-          <li>Previous-period comparison. The identifier-free summary does not include the previous window.</li>
-          <li>Lead conversion. Visitor-to-lead association is not stored.</li>
-          <li>Country measurement stays off until a licensed GeoIP database is deployed. Unknown country ZZ is not plotted.</li>
-        </ul>
-      </section>
       {disabled ? (
         <section className="rounded-lg border border-slate-200 bg-surface px-4 py-5">
           <h3 className="text-sm font-semibold text-navy-900">Aggregate measurement is currently disabled.</h3>
           <ul className="mt-3 space-y-1 text-sm leading-6 text-slate-600">
             <li>Reporting infrastructure is installed.</li>
             <li>No aggregate measurements have been collected.</li>
-            <li>Historical figures will appear after measurement is approved and activated.</li>
+            <li>Country counts appear after measurement is approved and a licensed country database is in place.</li>
           </ul>
         </section>
       ) : null}
       {stored || measurementEnabled ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Metric label="Page views" value={report.pageViews} detail="Recorded page views." />
-          <Metric label="Landing visits" value={report.visits} detail="Recorded landing visits." />
-          {stored && averageDaily !== null ? (
-            <Metric label="Average daily page views" value={averageDaily} detail="Across the dates in this report." />
-          ) : null}
-          {topPage ? <Metric label="Most visited page" value={topPage.count} detail={topPage.name} /> : null}
-        </div>
+        <Metric label="Page views" value={report.pageViews} detail="Recorded page views in this London date range." />
       ) : null}
       {!stored && measurementEnabled ? (
         <p className="rounded-lg border border-dashed border-slate-200 bg-surface px-4 py-5 text-sm leading-6 text-slate-600">
           No analytics data available for this period.
         </p>
       ) : null}
-      {stored ? <DailyChart daily={report.daily} /> : null}
       {stored && report.partialDates.length > 0 ? (
         <p className="text-sm leading-6 text-slate-600">
           Some dates are partial because a counter had reached its retention time: {report.partialDates.join(", ")}.
+        </p>
+      ) : null}
+      {unknown ? (
+        <p className="text-sm leading-6 text-slate-600">
+          Unknown is not a country. It counts page views whose country could not be determined.
         </p>
       ) : null}
       {tableCount > 0 ? (
@@ -363,84 +316,25 @@ function ReportView({
         </label>
       ) : null}
       <DataTable
-        title="Daily traffic"
-        columns={["London date", "Page views", "Landing visits", "Retention"]}
-        rows={dailyRows}
-        pageSize={pageSize}
-        resetKey={`${report.period.start}:${report.period.end}:${pageSize}`}
-      />
-      <DataTable
         title="Countries"
-        columns={["Country", "Page views", "Landing visits"]}
+        columns={["Country", "Country code", "Page views", "Percentage"]}
         rows={countryRows}
         pageSize={pageSize}
         resetKey={`${report.period.start}:${report.period.end}:${pageSize}`}
       />
       <DataTable
-        title="Most visited pages"
-        columns={["Page", "Page views"]}
-        rows={pathRows}
+        title="Daily traffic"
+        columns={["London date", "Page views", "Retention"]}
+        rows={dailyRows}
         pageSize={pageSize}
-        resetKey={`${report.period.start}:${report.period.end}:${pageSize}`}
-      />
-      {stored ? (
-        <p className="text-sm leading-6 text-slate-600">
-          External acquisition excludes internal traffic. Google and Bing are both counted as search unless a referring host is stored on a consented page view.
-        </p>
-      ) : null}
-      <DataTable
-        title="Traffic sources"
-        columns={["Category", "Page views"]}
-        rows={sourceRows}
-        pageSize={pageSize}
-        resetKey={`${report.period.start}:${report.period.end}:${pageSize}`}
-      />
-      <DataTable
-        title="Device categories"
-        columns={["Category", "Page views"]}
-        rows={deviceRows}
-        pageSize={pageSize}
-        resetKey={`${report.period.start}:${report.period.end}:${pageSize}`}
-      />
-      <DataTable
-        title="Browser categories"
-        columns={["Category", "Page views"]}
-        rows={browserRows}
-        pageSize={pageSize}
-        resetKey={`${report.period.start}:${report.period.end}:${pageSize}`}
+        resetKey={`${report.period.start}:${report.period.end}:${pageSize}:daily`}
       />
     </div>
   );
 }
 
-function DailyChart({ daily }: { daily: AggregateReport["daily"] }) {
-  const plotted = daily.filter((day) => day.pageViews > 0 || day.visits > 0);
-  if (plotted.length === 0) return null;
-  const peak = Math.max(...plotted.map((day) => Math.max(day.pageViews, day.visits)), 1);
-  return (
-    <section className="space-y-3">
-      <h2 className="font-display text-2xl text-navy-900">Daily page views and landing visits</h2>
-      <ul className="space-y-3">
-        {plotted.map((day) => (
-          <li key={day.date} className="grid gap-1 sm:grid-cols-[7rem_1fr] sm:items-center">
-            <span className="text-sm text-slate-600">{day.date}</span>
-            <div className="space-y-1">
-              <div className="h-2 rounded bg-slate-100">
-                <div className="h-2 rounded bg-navy-900" style={{ width: `${(day.pageViews / peak) * 100}%` }} />
-              </div>
-              <p className="text-xs text-slate-600">
-                {day.pageViews} page views, {day.visits} landing visits
-              </p>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function positiveRows(rows: TableRow[]): TableRow[] {
-  return rows.filter((row) => row.slice(1).some((cell) => typeof cell === "number" && cell > 0));
+function formatShare(value: number): string {
+  return Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`;
 }
 
 function Metric({ label, value, detail }: { label: string; value: number; detail: string }) {

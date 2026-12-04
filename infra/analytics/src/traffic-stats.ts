@@ -1,17 +1,16 @@
 /**
- * Atomic counters for aggregate measurement.
- * A landing measurement writes the page-view counter, then the visit counter.
- * If the visit write fails, the page-view counter may already have been
- * incremented. There is no event id, so that partial count is not rolled
- * back and is not deduplicated. The handler returns a failure either way.
+ * Atomic country page-view counters.
+ * One UpdateItem adds 1 to the date-and-country counter.
+ * There is no event id, so a lost response is not retried from here.
+ * The stored attributes are the metric, country, count, and expiry.
  */
 
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, UpdateCommand, type UpdateCommandInput } from "@aws-sdk/lib-dynamodb";
-import type { AggregateMeasurement, AggregateMetric } from "@/lib/analytics/aggregate";
+import type { AggregateMeasurement } from "@/lib/analytics/aggregate";
 
 export const COUNTER_UPDATE_EXPRESSION =
-  "ADD #count :one SET #metric = :metric, #country = :country, #pagePath = :pagePath, #source = :source, #deviceCategory = :deviceCategory, #browserCategory = :browserCategory, #expiresAt = :expiresAt";
+  "ADD #count :one SET #metric = :metric, #country = :country, #expiresAt = :expiresAt";
 
 export type CounterUpdate = {
   TableName: string;
@@ -25,7 +24,7 @@ export type TrafficUpdate = {
   update(input: CounterUpdate): Promise<void>;
 };
 
-export type StoreResult = "stored" | "partial" | "failed";
+export type StoreResult = "stored" | "failed";
 
 export function documentTrafficUpdates(
   client = DynamoDBDocumentClient.from(new DynamoDBClient({})),
@@ -42,43 +41,21 @@ export async function storeAggregateMeasurement(
   measurement: AggregateMeasurement,
   dynamo: TrafficUpdate,
 ): Promise<StoreResult> {
-  const pageView = await writeCounter(tableName, measurement, "page_view", measurement.pageViewKey, dynamo);
-  if (pageView === "failed") return "failed";
-  if (!measurement.visitKey) return "stored";
-  const visit = await writeCounter(tableName, measurement, "visit", measurement.visitKey, dynamo);
-  return visit === "failed" ? "partial" : "stored";
-}
-
-async function writeCounter(
-  tableName: string,
-  measurement: AggregateMeasurement,
-  metric: AggregateMetric,
-  statKey: string,
-  dynamo: TrafficUpdate,
-): Promise<"stored" | "failed"> {
   try {
     await dynamo.update({
       TableName: tableName,
-      Key: { statDay: measurement.statDay, statKey },
+      Key: { statDay: measurement.statDay, statKey: measurement.counterKey },
       UpdateExpression: COUNTER_UPDATE_EXPRESSION,
       ExpressionAttributeNames: {
         "#count": "count",
         "#metric": "metric",
         "#country": "country",
-        "#pagePath": "pagePath",
-        "#source": "source",
-        "#deviceCategory": "deviceCategory",
-        "#browserCategory": "browserCategory",
         "#expiresAt": "expiresAt",
       },
       ExpressionAttributeValues: {
         ":one": 1,
-        ":metric": metric,
+        ":metric": "page_view",
         ":country": measurement.country,
-        ":pagePath": measurement.pagePath,
-        ":source": measurement.source,
-        ":deviceCategory": measurement.deviceCategory,
-        ":browserCategory": measurement.browserCategory,
         ":expiresAt": measurement.expiresAt,
       },
     });

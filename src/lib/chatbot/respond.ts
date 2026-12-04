@@ -1,3 +1,4 @@
+import { findTeamMember } from "@/content/team";
 import { ENQUIRY_INVITE, GREETING } from "./copy";
 import { knowledgeByCategory, serviceKnowledge, type KnowledgeItem } from "./knowledge";
 
@@ -27,6 +28,7 @@ type Intent =
   | "subcontract"
   | "services"
   | "technical"
+  | "team"
   | "identity"
   | "discovery";
 
@@ -83,6 +85,14 @@ function detectIntent(message: string): Intent {
   if (/what services|which services|services do you|what do you (do|provide|offer)/.test(text)) return "services";
   if (/technical requirement|can you (support|build|deliver|meet)|do you (support|build|deliver)/.test(text)) {
     return "technical";
+  }
+  if (
+    findTeamMember(text) ||
+    /meet the team|people behind|team members|who (is|are) (on |in )?(the |your |our )?team|the team behind/.test(
+      text,
+    )
+  ) {
+    return "team";
   }
   if (/what is occasionfun|who is occasionfun|who are you|about occasionfun|about the company/.test(text)) {
     return "identity";
@@ -269,6 +279,14 @@ export function composeEnquiryReply(history: EnquiryTurn[], message: string): En
       facts,
       text: `${matched[0]?.title ?? "That service"} is a published OccasionFun service area. Fit for your requirement still has to be confirmed by the team. ${ENQUIRY_INVITE}`,
     };
+  }
+  if (intent === "team") {
+    const member = findTeamMember(message);
+    const facts = factsFor(knowledgeByCategory("BUSINESS_IDENTITY").filter((item) => item.id === "team"));
+    const text = member
+      ? `${lead}${member.name} is published on the team page as ${member.role}. ${member.summary} The published professional background is: ${member.background} That description is experience, not a certificate. I'm the enquiry assistant, not a member of the team.`
+      : `${lead}The team page describes the people behind OccasionFun. They cover software and website development, quality assurance and testing, and digital marketing and creative production. Named roles and professional backgrounds are published there. Those descriptions are not certificates. I'm the enquiry assistant, not a member of the team.`;
+    return { direct: false, facts, text };
   }
   if (intent === "identity") {
     const facts = factsFor(knowledgeByCategory("BUSINESS_IDENTITY"));

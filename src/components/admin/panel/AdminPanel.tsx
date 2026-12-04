@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Info, Inbox, Mail, MessagesSquare, Users } from "lucide-react";
-import { Button } from "@/components/ui/Button";
 import {
   fetchConversations,
   fetchEnquirySummary,
@@ -72,9 +71,7 @@ export function AdminPanel({
               Cookie settings
             </Link>
           </div>
-          <Button type="button" variant="ghost" className="shrink-0 px-3 py-2" onClick={onSignOut}>
-            Sign out
-          </Button>
+          <SignOutButton onSignOut={onSignOut} />
         </div>
       </header>
       <div className="md:grid md:grid-cols-[16rem_minmax(0,1fr)]">
@@ -123,6 +120,57 @@ export function AdminPanel({
           </div>
         </main>
       </div>
+    </div>
+  );
+}
+
+function SignOutButton({ onSignOut }: { onSignOut: () => Promise<void> }) {
+  const pending = useRef(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
+
+  async function signOut() {
+    if (pending.current) return;
+    pending.current = true;
+    setError(null);
+    setSigningOut(true);
+    try {
+      await onSignOut();
+    } catch {
+      pending.current = false;
+      setSigningOut(false);
+      setError("Sign out could not be completed. Try again.");
+    }
+  }
+
+  return (
+    <div className="flex shrink-0 flex-col items-end gap-1">
+      <button
+        type="button"
+        className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-error px-3 py-2 text-sm font-semibold whitespace-nowrap text-white transition-colors hover:bg-[#991b1b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7f1d1d] disabled:cursor-not-allowed"
+        disabled={signingOut}
+        aria-busy={signingOut}
+        aria-describedby={error ? errorId : undefined}
+        onClick={() => void signOut()}
+      >
+        {signingOut ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="size-3.5 animate-spin rounded-full border-2 border-white/35 border-t-white motion-reduce:animate-none"
+            />
+            Signing out...
+          </>
+        ) : (
+          "Sign out"
+        )}
+      </button>
+      {error ? (
+        <p id={errorId} role="alert" className="max-w-44 text-right text-xs leading-4 text-error sm:max-w-none">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

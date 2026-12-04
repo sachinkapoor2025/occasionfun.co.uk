@@ -68,6 +68,14 @@ export const knowledgeBase: KnowledgeItem[] = [
     lastReviewed: REVIEWED,
   },
   {
+    id: "team",
+    category: "BUSINESS_IDENTITY",
+    title: "The published team",
+    text: "The team page names Nitesh Shukla (Full Stack Developer), Nitin Bhatt (Full Stack AI Software Engineer), Gungun (Web Developer, WordPress and e-commerce), Priya Yadav (Senior Software QA Analyst), Mohammad Ashaz (QA Tester and Frontend Developer), Akash Yadav (SEO Manager) and Ankit Verma (Digital Marketing and Creative Specialist). Their published professional backgrounds describe experience. They are not certificates or tender qualifications.",
+    source: "/team",
+    lastReviewed: REVIEWED,
+  },
+  {
     id: "relationship",
     category: "COMPANY_RELATIONSHIP",
     title: "OccasionFun and DGV",
@@ -89,7 +97,7 @@ export const knowledgeBase: KnowledgeItem[] = [
     id: "qualifications",
     category: "QUALIFICATIONS",
     title: "Qualifications and assurance",
-    text: "No company qualification or individual qualification is published as a certificate on the website. Procurement teams should treat tender responses and executed agreements as the binding source. The company must assess each tender's exact requirements and only proceed where it can meet them.",
+    text: "No company qualification or individual qualification is published as a certificate on the website. Professional backgrounds on the team page describe experience. They are not certificates or tender qualifications. Procurement teams should treat tender responses and executed agreements as the binding source. The company must assess each tender's exact requirements and only proceed where it can meet them.",
     source: "/trust",
     lastReviewed: REVIEWED,
   },

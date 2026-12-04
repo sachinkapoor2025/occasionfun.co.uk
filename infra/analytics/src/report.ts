@@ -112,15 +112,9 @@ export async function handleReport(event: ReportEvent, dependencies: ReportDepen
       timeZone: REPORTING_TIME_ZONE,
     },
     pageViews: report.pageViews,
-    visits: report.visits,
     daily: report.daily,
     countries: report.countries,
     countriesOther: report.countriesOther,
-    paths: report.paths,
-    pathsOther: report.pathsOther,
-    sources: report.sources,
-    devices: report.devices,
-    browsers: report.browsers,
     partialDates: report.partialDates,
   });
 }

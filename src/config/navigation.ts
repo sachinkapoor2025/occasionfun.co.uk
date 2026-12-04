@@ -1,5 +1,6 @@
 export const companyNav = [
   { href: "/about", label: "About OccasionFun" },
+  { href: "/team", label: "The team" },
   { href: "/technology-partner", label: "Technology Partner — DGV" },
   { href: "/how-we-work", label: "How We Work" },
 ] as const;
