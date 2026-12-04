@@ -41,10 +41,6 @@ retain_platform_stack_policy() {
     --stack-name "$STACK_NAME" \
     --stack-policy-body "file://${ROOT}/infra/iam/occasionfun-prod-platform-stack-policy.json" \
     --region "$AWS_REGION"
-  aws cloudformation update-termination-protection \
-    --enable-termination-protection \
-    --stack-name "$STACK_NAME" \
-    --region "$AWS_REGION"
 }
 
 while [ "$#" -gt 0 ]; do
@@ -176,7 +172,9 @@ require_termination_protection() {
   local protection
   protection="$(stack_termination_protection)"
   if [ "$protection" != "true" ]; then
-    echo "Stack ${STACK_NAME} does not have termination protection enabled. Deployment stopped."
+    echo "Stack ${STACK_NAME} does not have termination protection enabled."
+    echo "The deployment user cannot change termination protection. An administrator must enable it before deployment continues."
+    echo "Deployment stopped."
     exit 1
   fi
 }
@@ -288,7 +286,7 @@ case "$classification" in
     case "$stack_status" in
       CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE|IMPORT_COMPLETE)
         require_identity
-        if [ "$ENVIRONMENT" = "prod" ]; then
+        if [ "$ENVIRONMENT" = "prod" ] || [ "$ENVIRONMENT" = "platform" ]; then
           require_termination_protection
         fi
         change_mode="update"
@@ -461,7 +459,7 @@ if [ "$ENVIRONMENT" = "platform" ]; then
   retain_platform_stack_policy
 fi
 require_identity
-if [ "$ENVIRONMENT" = "prod" ]; then
+if [ "$ENVIRONMENT" = "prod" ] || [ "$ENVIRONMENT" = "platform" ]; then
   require_termination_protection
 fi
 echo "Stack ${STACK_NAME} update completed without replacing protected resources."

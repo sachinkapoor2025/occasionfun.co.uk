@@ -31,12 +31,9 @@
       "Resource": "arn:aws:cloudformation:eu-west-2:796174527529:stack/occasionfun-co-uk-prod-platform/*"
     },
     {
-      "Sid": "ReadPlatformResourcesAndEnableTerminationProtection",
+      "Sid": "ReadPlatformStackResource",
       "Effect": "Allow",
-      "Action": [
-        "cloudformation:DescribeStackResource",
-        "cloudformation:UpdateTerminationProtection"
-      ],
+      "Action": "cloudformation:DescribeStackResource",
       "Resource": "arn:aws:cloudformation:eu-west-2:796174527529:stack/occasionfun-co-uk-prod-platform/*"
     },
     {
@@ -61,8 +58,7 @@
         "cloudformation:ExecuteChangeSet",
         "cloudformation:DeleteChangeSet",
         "cloudformation:GetTemplateSummary",
-        "cloudformation:SetStackPolicy",
-        "cloudformation:UpdateTerminationProtection"
+        "cloudformation:SetStackPolicy"
       ],
       "Resource": "arn:aws:cloudformation:eu-west-2:796174527529:stack/occasionfun-co-uk-prod-platform/*"
     }

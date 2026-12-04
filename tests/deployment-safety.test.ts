@@ -1532,6 +1532,7 @@ describe("GitHub Actions workflows", () => {
     const contactDeploy = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
     expect(contactDeploy).toContain("EnableTerminationProtection");
     expect(contactDeploy).not.toContain("occasionfun-prod-contact-stack-policy.json");
+    expect(contactDeploy).not.toContain("update-termination-protection");
     expect(production).not.toContain(DEMO.endpoint);
     expect(production).not.toContain(DEMO.table);
   });
@@ -2305,7 +2306,7 @@ describe("CloudFormation execution role", () => {
 describe("deploy script stable stack statuses", () => {
   const deployScript = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
   const statusCase = deployScript.match(
-    /case "\$stack_status" in\r?\n\s+(CREATE_COMPLETE\|UPDATE_COMPLETE\|UPDATE_ROLLBACK_COMPLETE\|IMPORT_COMPLETE)\)\r?\n\s+require_identity\r?\n\s+if \[ "\$ENVIRONMENT" = "prod" \]; then\r?\n\s+require_termination_protection\r?\n\s+fi\r?\n\s+change_mode="update"\r?\n\s+;;\r?\n\s+\*\)\r?\n\s+echo "Stack \$\{STACK_NAME\} is \$\{stack_status:-unavailable\}\. Refusing to create a change set\."\r?\n\s+exit 1/,
+    /case "\$stack_status" in\r?\n\s+(CREATE_COMPLETE\|UPDATE_COMPLETE\|UPDATE_ROLLBACK_COMPLETE\|IMPORT_COMPLETE)\)\r?\n\s+require_identity\r?\n\s+if \[ "\$ENVIRONMENT" = "prod" \] \|\| \[ "\$ENVIRONMENT" = "platform" \]; then\r?\n\s+require_termination_protection\r?\n\s+fi\r?\n\s+change_mode="update"\r?\n\s+;;\r?\n\s+\*\)\r?\n\s+echo "Stack \$\{STACK_NAME\} is \$\{stack_status:-unavailable\}\. Refusing to create a change set\."\r?\n\s+exit 1/,
   );
 
   function decision(status: string): "update" | "refuse" {
