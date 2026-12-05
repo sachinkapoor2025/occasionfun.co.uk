@@ -182,8 +182,9 @@ function chatAdditionsAllowed(environment) {
 }
 
 /**
- * Demo updates may leave these two permissions as Conditional modifications.
- * The logical IDs are exact. No other Lambda permission uses this exception.
+ * Demo and platform updates may leave these two permissions as Conditional
+ * modifications. The logical IDs are exact. No other Lambda permission uses
+ * this exception. The contact stack, environment prod, does not.
  */
 const DEMO_MARKETING_CONDITIONAL_PERMISSIONS = new Set([
   "MarketingMailInvokePermission",
@@ -215,8 +216,12 @@ function marketingPermissionDependenciesAreStable(changes) {
   return true;
 }
 
-function isStableDemoMarketingPermission(resource, environment, dependenciesStable) {
-  if (environment !== "demo" || !dependenciesStable) return false;
+function allowsInPlacePlatformUpdate(environment) {
+  return environment === "demo" || environment === "platform";
+}
+
+function isStableMarketingPermission(resource, environment, dependenciesStable) {
+  if (!allowsInPlacePlatformUpdate(environment) || !dependenciesStable) return false;
   return (
     (resource.Action ?? "") === "Modify" &&
     (resource.Replacement ?? "") === "Conditional" &&
@@ -505,10 +510,10 @@ export function loadChatScheduleEvidence() {
  * analyticsDeployment is enabled. Both values must be passed explicitly.
  * Marketing and chatbot IDs are additional only when environment is demo.
  * It may not remove or replace anything.
- * A demo update may modify MarketingMailInvokePermission and
+ * A demo or platform update may modify MarketingMailInvokePermission and
  * MarketingSchedulePermission when replacement is Conditional, the type is
  * AWS::Lambda::Permission, and their function, role, and rule dependencies
- * are not removed or replaced.
+ * are not removed or replaced. The contact stack does not receive this exception.
  * A demo update may also leave ChatDispatchFunctionInvokePermission and
  * ChatIdleFunctionInvokePermission as Conditional only when the change set,
  * the SAM template, and the deployed rule and resource policy prove that
@@ -603,7 +608,7 @@ export function findUnsafeChanges(changes, options = {}) {
     if (chatSchedulePermissionIds.has(logicalId) && action === "Import") reasons.push("import");
     if (
       (replacement === "True" || replacement === "Conditional") &&
-      !isStableDemoMarketingPermission(resource, environment, dependenciesStable) &&
+      !isStableMarketingPermission(resource, environment, dependenciesStable) &&
       !chatScheduleProven
     ) {
       reasons.push("replacement");
@@ -617,9 +622,9 @@ export function findUnsafeChanges(changes, options = {}) {
       reasons.push("chat schedule permission exception was not proven");
     }
     if (logicalId === "AnalyticsIngestFunction" && action === "Modify") {
-      const codeUpdate = environment === "demo" && replacement !== "True" && replacement !== "Conditional";
+      const codeUpdate = allowsInPlacePlatformUpdate(environment) && replacement !== "True" && replacement !== "Conditional";
       if (!codeUpdate) {
-        reasons.push("analytics collector update must be a non-replacing demo code change");
+        reasons.push("analytics collector update must be a non-replacing demo or platform code change");
       }
     }
     if (mode === "update" && action === "Add") {
