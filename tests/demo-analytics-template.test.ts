@@ -112,7 +112,7 @@ describe("demo analytics template guard", () => {
         ],
         { mode: "update", environment: "demo", analyticsDeployment: "enabled" },
       )[0]?.reasons,
-    ).toContain("analytics collector update must be a non-replacing demo code change");
+    ).toContain("analytics collector update must be a non-replacing demo or platform code change");
   });
 
   it("runs the same template check from the deploy script and both GitHub package stages", () => {

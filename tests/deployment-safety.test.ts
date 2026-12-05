@@ -371,14 +371,16 @@ describe("change set safety", () => {
       ...permissions,
       ...marketingPermissionDependencies.map((logicalId) => marketingDependencyChange(logicalId)),
     ];
-    expect(findUnsafeChanges(permissions, { mode: "update", environment: "demo" })).toEqual([]);
-    expect(findUnsafeChanges(withSafeDependencies, { mode: "update", environment: "demo" })).toEqual([]);
-    const trueReplacement = findUnsafeChanges(
-      marketingConditionalPermissions.map((logicalId) => marketingPermissionChange(logicalId, "Modify", "True")),
-      { mode: "update", environment: "demo" },
-    );
-    expect(trueReplacement.map((finding) => finding.logicalId)).toEqual(marketingConditionalPermissions);
-    expect(trueReplacement.every((finding) => finding.reasons.includes("replacement"))).toBe(true);
+    for (const environment of ["demo", "platform"] as const) {
+      expect(findUnsafeChanges(permissions, { mode: "update", environment })).toEqual([]);
+      expect(findUnsafeChanges(withSafeDependencies, { mode: "update", environment })).toEqual([]);
+      const trueReplacement = findUnsafeChanges(
+        marketingConditionalPermissions.map((logicalId) => marketingPermissionChange(logicalId, "Modify", "True")),
+        { mode: "update", environment },
+      );
+      expect(trueReplacement.map((finding) => finding.logicalId)).toEqual(marketingConditionalPermissions);
+      expect(trueReplacement.every((finding) => finding.reasons.includes("replacement"))).toBe(true);
+    }
   });
 
   it("rejects those marketing permission updates for production and a missing environment", () => {
@@ -398,49 +400,55 @@ describe("change set safety", () => {
         marketingDependencyChange(logicalId, "Modify", "True"),
         marketingDependencyChange(logicalId, "Modify", "Conditional"),
       ]) {
-        const findings = findUnsafeChanges(
-          [...permissions, dependency],
-          { mode: "update", environment: "demo" },
-        );
-        expect(findings.map((finding) => finding.logicalId)).toEqual([
-          ...marketingConditionalPermissions,
-          logicalId,
-        ]);
-        expect(findings.filter((finding) => finding.logicalId !== logicalId).every((finding) => (
-          finding.reasons.includes("replacement")
-        ))).toBe(true);
+        for (const environment of ["demo", "platform"] as const) {
+          const findings = findUnsafeChanges(
+            [...permissions, dependency],
+            { mode: "update", environment },
+          );
+          expect(findings.map((finding) => finding.logicalId)).toEqual([
+            ...marketingConditionalPermissions,
+            logicalId,
+          ]);
+          expect(findings.filter((finding) => finding.logicalId !== logicalId).every((finding) => (
+            finding.reasons.includes("replacement")
+          ))).toBe(true);
+        }
       }
     }
   });
 
   it("still rejects removal of either marketing permission and conditional replacement of any other permission", () => {
-    for (const logicalId of marketingConditionalPermissions) {
-      const removed = findUnsafeChanges(
-        [marketingPermissionChange(logicalId, "Remove", "False")],
-        { mode: "update", environment: "demo" },
-      );
-      expect(removed[0]?.reasons).toContain("deletion");
+    for (const environment of ["demo", "platform"] as const) {
+      for (const logicalId of marketingConditionalPermissions) {
+        const removed = findUnsafeChanges(
+          [marketingPermissionChange(logicalId, "Remove", "False")],
+          { mode: "update", environment },
+        );
+        expect(removed[0]?.reasons).toContain("deletion");
+      }
     }
-    const otherPermission = findUnsafeChanges(
-      [
-        ...marketingConditionalPermissions.map((logicalId) => marketingPermissionChange(logicalId)),
-        marketingPermissionChange("ContactRetryFunctionRetrySchedulePermission"),
-      ],
-      { mode: "update", environment: "demo" },
-    );
-    expect(otherPermission.map((finding) => finding.logicalId)).toEqual([
-      "ContactRetryFunctionRetrySchedulePermission",
-    ]);
-    const wrongType = findUnsafeChanges(
-      [marketingPermissionChange(
-        "MarketingMailInvokePermission",
-        "Modify",
-        "Conditional",
-        "AWS::Lambda::Function",
-      )],
-      { mode: "update", environment: "demo" },
-    );
-    expect(wrongType[0]?.reasons).toContain("replacement");
+    for (const environment of ["demo", "platform"] as const) {
+      const otherPermission = findUnsafeChanges(
+        [
+          ...marketingConditionalPermissions.map((logicalId) => marketingPermissionChange(logicalId)),
+          marketingPermissionChange("ContactRetryFunctionRetrySchedulePermission"),
+        ],
+        { mode: "update", environment },
+      );
+      expect(otherPermission.map((finding) => finding.logicalId)).toEqual([
+        "ContactRetryFunctionRetrySchedulePermission",
+      ]);
+      const wrongType = findUnsafeChanges(
+        [marketingPermissionChange(
+          "MarketingMailInvokePermission",
+          "Modify",
+          "Conditional",
+          "AWS::Lambda::Function",
+        )],
+        { mode: "update", environment },
+      );
+      expect(wrongType[0]?.reasons).toContain("replacement");
+    }
   });
 
   it("rejects replacement True and Conditional on their own", () => {
@@ -1070,48 +1078,50 @@ describe("change set safety", () => {
   });
 
   it("rejects a change set that modifies the existing analytics collector", () => {
-    const findings = findUnsafeChanges(
-      [
+    function collector(replacement: string) {
+      return [
         {
           ResourceChange: {
             Action: "Modify",
             LogicalResourceId: "AnalyticsIngestFunction",
-            Replacement: "False",
+            Replacement: replacement,
             ResourceType: "AWS::Lambda::Function",
           },
         },
-      ],
-      { mode: "update", environment: "demo", analyticsDeployment: "enabled" },
-    );
-    expect(findings).toEqual([]);
-    const replacement = findUnsafeChanges(
+      ];
+    }
+    for (const environment of ["demo", "platform"] as const) {
+      expect(findUnsafeChanges(collector("False"), { mode: "update", environment, analyticsDeployment: "enabled" })).toEqual([]);
+      for (const replacement of ["True", "Conditional"]) {
+        const findings = findUnsafeChanges(collector(replacement), {
+          mode: "update",
+          environment,
+          analyticsDeployment: "enabled",
+        });
+        expect(findings[0]?.reasons).toContain("analytics collector update must be a non-replacing demo or platform code change");
+      }
+    }
+    const production = findUnsafeChanges(collector("False"), {
+      mode: "update",
+      environment: "prod",
+      analyticsDeployment: "enabled",
+    });
+    expect(production[0]?.reasons).toContain("analytics collector update must be a non-replacing demo or platform code change");
+    const otherFunction = findUnsafeChanges(
       [
         {
           ResourceChange: {
             Action: "Modify",
-            LogicalResourceId: "AnalyticsIngestFunction",
-            Replacement: "True",
+            LogicalResourceId: "AnalyticsMeasureFunction",
+            Replacement: "Conditional",
             ResourceType: "AWS::Lambda::Function",
           },
         },
       ],
-      { mode: "update", environment: "demo", analyticsDeployment: "enabled" },
+      { mode: "update", environment: "platform" },
     );
-    expect(replacement[0]?.reasons).toContain("analytics collector update must be a non-replacing demo code change");
-    const production = findUnsafeChanges(
-      [
-        {
-          ResourceChange: {
-            Action: "Modify",
-            LogicalResourceId: "AnalyticsIngestFunction",
-            Replacement: "False",
-            ResourceType: "AWS::Lambda::Function",
-          },
-        },
-      ],
-      { mode: "update", environment: "prod", analyticsDeployment: "enabled" },
-    );
-    expect(production[0]?.reasons).toContain("analytics collector update must be a non-replacing demo code change");
+    expect(otherFunction[0]?.reasons).toContain("replacement");
+    expect(otherFunction[0]?.reasons).not.toContain("analytics collector update must be a non-replacing demo or platform code change");
   });
 
   it("fails closed for a missing file, invalid JSON, a missing Changes array, and an empty array", () => {
