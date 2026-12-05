@@ -160,23 +160,72 @@ require_physical() {
   fi
 }
 
-stack_termination_protection() {
+read_stack_description() {
   aws cloudformation describe-stacks \
     --stack-name "$STACK_NAME" \
     --region "$AWS_REGION" \
-    --query "Stacks[0].EnableTerminationProtection" \
-    --output text
+    --output json \
+    --query "Stacks[0].{StackId:StackId,StackStatus:StackStatus,EnableTerminationProtection:EnableTerminationProtection}"
+}
+
+protection_decision() {
+  run_node "$ROOT/scripts/assess-stack-protection.mjs" \
+    --account-id 796174527529 \
+    --region "$AWS_REGION" \
+    --stack-name "$STACK_NAME" \
+    --elapsed "$2" \
+    --limit "$3" \
+    --description "$1"
 }
 
 require_termination_protection() {
-  local protection
-  protection="$(stack_termination_protection)"
-  if [ "$protection" != "true" ]; then
-    echo "Stack ${STACK_NAME} does not have termination protection enabled."
+  local description output action
+  description="$(read_stack_description)"
+  output="$(protection_decision "$description" 0 0)"
+  action="${output%%$'\n'*}"
+  printf '%s\n' "${output#*$'\n'}"
+  if [ "$action" != "continue" ]; then
     echo "The deployment user cannot change termination protection. An administrator must enable it before deployment continues."
     echo "Deployment stopped."
     exit 1
   fi
+}
+
+ensure_termination_protection() {
+  local limit interval elapsed description output action
+  if [ "$ENVIRONMENT" != "platform" ]; then
+    require_termination_protection
+    return
+  fi
+  limit="${PLATFORM_TERMINATION_WAIT_SECONDS:-1800}"
+  case "$limit" in
+    ''|*[!0-9]*)
+      echo "PLATFORM_TERMINATION_WAIT_SECONDS must be a number of seconds."
+      exit 1
+      ;;
+  esac
+  if [ "$limit" -gt 1800 ]; then
+    limit=1800
+  fi
+  interval=30
+  elapsed=0
+  while true; do
+    description="$(read_stack_description)"
+    output="$(protection_decision "$description" "$elapsed" "$limit")"
+    action="${output%%$'\n'*}"
+    printf '%s\n' "${output#*$'\n'}"
+    case "$action" in
+      continue) return 0 ;;
+      wait)
+        sleep "$interval"
+        elapsed=$((elapsed + interval))
+        ;;
+      *)
+        echo "Deployment stopped."
+        exit 1
+        ;;
+    esac
+  done
 }
 
 require_platform() {
@@ -286,8 +335,10 @@ case "$classification" in
     case "$stack_status" in
       CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE|IMPORT_COMPLETE)
         require_identity
-        if [ "$ENVIRONMENT" = "prod" ] || [ "$ENVIRONMENT" = "platform" ]; then
+        if [ "$ENVIRONMENT" = "prod" ]; then
           require_termination_protection
+        elif [ "$ENVIRONMENT" = "platform" ]; then
+          ensure_termination_protection
         fi
         change_mode="update"
         ;;
@@ -325,6 +376,11 @@ if [ ! -f "$ROOT/infra/contact-api/$source_template" ]; then
 fi
 echo "Building the contact API bundles."
 npm run build --prefix "$ROOT/infra/contact-api"
+run_node "$ROOT/scripts/assert-lambda-bundle.mjs" \
+  "$ROOT/infra/contact-api/dist/handler.js" \
+  "$ROOT/infra/contact-api/chat-idle-dist/handler.js" \
+  "$ROOT/infra/contact-api/chat-dispatch-dist/handler.js" \
+  "$ROOT/infra/contact-api/chat-email-dist/handler.js"
 echo "Packaging ${source_template}."
 (
   cd "$ROOT/infra/contact-api"
@@ -496,7 +552,9 @@ if [ "$ENVIRONMENT" = "platform" ]; then
   retain_platform_stack_policy
 fi
 require_identity
-if [ "$ENVIRONMENT" = "prod" ] || [ "$ENVIRONMENT" = "platform" ]; then
+if [ "$ENVIRONMENT" = "prod" ]; then
   require_termination_protection
+elif [ "$ENVIRONMENT" = "platform" ]; then
+  ensure_termination_protection
 fi
 echo "Stack ${STACK_NAME} update completed without replacing protected resources."

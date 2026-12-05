@@ -21,6 +21,11 @@ node_modules/
 # production
 /build
 /dist
+infra/admin/dist/
+infra/contact-api/dist/
+infra/contact-api/chat-idle-dist/
+infra/contact-api/chat-dispatch-dist/
+infra/contact-api/chat-email-dist/
 infra/contact-api/admin-dist/
 infra/contact-api/analytics-dist/
 infra/contact-api/analytics-measure-dist/
