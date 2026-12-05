@@ -1308,7 +1308,7 @@ describe("GitHub Actions workflows", () => {
   const demo = pipeline.slice(pipeline.indexOf("  deploy-demo:"), pipeline.indexOf("  deploy-production:"));
   const production = pipeline.slice(
     pipeline.indexOf("  deploy-production:"),
-    pipeline.indexOf("  publish-production:"),
+    pipeline.indexOf("  smoke-test:"),
   );
   const smoke = pipeline.slice(pipeline.indexOf("  smoke-test:"));
 
@@ -1398,8 +1398,8 @@ describe("GitHub Actions workflows", () => {
     expect(demo.indexOf("deploy-contact-stack.sh")).toBeLessThan(
       demo.indexOf("amplify-demo-release.mjs release"),
     );
-    expect(production).not.toContain("disable-auto-build");
-    expect(production).not.toContain("update-branch");
+    expect(production).not.toContain("amplify-demo-release.mjs disable-auto-build");
+    expect(production).toContain("update-branch");
     expect(demo).not.toContain("smoke-demo.mjs");
     expect(smoke).toContain("needs: deploy-demo");
     expect(smoke).toContain("persist-credentials: false");
@@ -1432,9 +1432,13 @@ describe("GitHub Actions workflows", () => {
 
   it("cannot deploy production without the environment gate", () => {
     expect(pipeline).toContain("branches: [demo, main, master]");
-    expect(production).toContain("needs: [validate, deploy-production-platform]");
+    expect(production).toContain("needs: [validate]");
     expect(production).toContain("github.event_name == 'push' && github.ref == 'refs/heads/main'");
     expect(production).toContain("environment: production");
+    expect(pipeline.match(/^    environment: production$/gm)).toHaveLength(1);
+    expect(production).toContain("group: occasionfun-production");
+    expect(production).toContain("cancel-in-progress: false");
+    expect(pipeline).not.toContain("continue-on-error");
     expect(production).toContain("vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'");
     expect(production.indexOf("required_reviewers")).toBeLessThan(
       production.indexOf("configure-aws-credentials"),
@@ -1478,38 +1482,48 @@ describe("GitHub Actions workflows", () => {
     expect(pipeline).not.toContain("import-existing-prod-retry-permission");
     expect(production).toContain("--stack-name occasionfun-co-uk-prod-contact");
     expect(production).toContain("--allow-create false");
-    expect(production).not.toContain("--allow-create true");
+    const platformCommand = production.slice(
+      production.indexOf("--stack-name occasionfun-co-uk-prod-platform"),
+      production.indexOf("--stack-name occasionfun-co-uk-prod-contact"),
+    );
+    const contactCommand = production.slice(production.indexOf("--stack-name occasionfun-co-uk-prod-contact"));
+    expect(platformCommand).toContain("--allow-create true");
+    expect(contactCommand).toContain("--allow-create false");
+    expect(contactCommand).not.toContain("--allow-create true");
     expect(production).toContain(`--expected-api-id ${PRODUCTION.apiId}`);
     expect(production).toContain(`--expected-endpoint ${PRODUCTION.endpoint}`);
     expect(production).toContain(PRODUCTION.contactFunction);
     expect(production).toContain(PRODUCTION.retryFunction);
-    const platform = pipeline.slice(
-      pipeline.indexOf("  deploy-production-platform:"),
-      pipeline.indexOf("  deploy-production:"),
+    expect(production).toContain("--stack-name occasionfun-co-uk-prod-platform");
+    expect(production.indexOf("npm run build --prefix infra/contact-api")).toBeLessThan(
+      production.indexOf("sam build --template template.platform.yaml"),
     );
-    expect(platform).toContain("--allow-create true");
-    expect(platform).toContain("--stack-name occasionfun-co-uk-prod-platform");
-    expect(platform).toContain("npm run build --prefix infra/contact-api");
-    expect(platform.indexOf("npm run build --prefix infra/contact-api")).toBeLessThan(
-      platform.indexOf("sam build --template template.platform.yaml"),
+    expect(production.indexOf("sam build --template template.platform.yaml")).toBeLessThan(
+      production.indexOf("sam build --template template.production.yaml"),
     );
     expect(production).toContain(PRODUCTION.table);
     expect(production).toContain(PRODUCTION.contactFunction);
     expect(production).toContain(PRODUCTION.retryFunction);
     expect(production).toContain(originsValue(PRODUCTION.origins));
-    expect(production).toContain("This contact job does not publish the Amplify site.");
     expect(production).not.toContain("amplify start-job");
-    expect(production).not.toContain("production-release");
-    expect(pipeline).toContain("production-disable-auto-build");
-    expect(pipeline.indexOf("production-disable-auto-build")).toBeLessThan(
-      pipeline.indexOf("--stack-name occasionfun-co-uk-prod-platform"),
+    expect(production).not.toContain("amplify-demo-release.mjs disable-auto-build");
+    expect(production).not.toContain("amplify-demo-release.mjs release\n");
+    expect(production).toContain("production-disable-auto-build");
+    expect(production).toContain("node scripts/amplify-demo-release.mjs production-release");
+    expect(production).toContain("node scripts/smoke-production.mjs");
+    expect(production).toContain('echo "MARKETING_PUBLIC_API_BASE=$public" >> "$GITHUB_ENV"');
+    expect(production).not.toContain("needs.publish-production.outputs");
+    expect(production.indexOf("production-disable-auto-build")).toBeLessThan(
+      production.indexOf("--stack-name occasionfun-co-uk-prod-platform"),
     );
-    expect(pipeline.indexOf("--stack-name occasionfun-co-uk-prod-platform")).toBeLessThan(
-      pipeline.indexOf("--stack-name occasionfun-co-uk-prod-contact"),
+    expect(production.indexOf("--stack-name occasionfun-co-uk-prod-platform")).toBeLessThan(
+      production.indexOf("--stack-name occasionfun-co-uk-prod-contact"),
     );
-    expect(pipeline).toContain("node scripts/amplify-demo-release.mjs production-release");
-    expect(pipeline).toContain("node scripts/smoke-production.mjs");
-    expect(pipeline).toContain("MARKETING_PUBLIC_API_BASE: ${{ needs.publish-production.outputs.marketing_public_api }}");
+    expect(production.indexOf("--stack-name occasionfun-co-uk-prod-contact")).toBeLessThan(
+      production.indexOf("update-branch"),
+    );
+    expect(production.indexOf("update-branch")).toBeLessThan(production.indexOf("production-release"));
+    expect(production.indexOf("production-release")).toBeLessThan(production.indexOf("smoke-production.mjs"));
     expect(pipeline).not.toContain("PRODUCTION_NON_ADMIN_BEARER");
     expect(pipeline).not.toContain("NEXT_PUBLIC_ANALYTICS_MEASURE_URL");
     expect(pipeline).not.toContain("AGGREGATE_MEASUREMENT_ENABLED");
@@ -1518,27 +1532,29 @@ describe("GitHub Actions workflows", () => {
       pipeline.match(
         /if: success\(\) && github.event_name == 'push' && github.ref == 'refs\/heads\/main' && vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'/g,
       ),
-    ).toHaveLength(4);
-    const hold = pipeline.slice(
-      pipeline.indexOf("  hold-production-amplify:"),
-      pipeline.indexOf("  deploy-production-platform:"),
+    ).toHaveLength(1);
+    expect(production).toContain("796174527529");
+    expect(production.indexOf("production-disable-auto-build")).toBeGreaterThan(
+      production.indexOf("get-caller-identity"),
     );
-    const publish = pipeline.slice(
-      pipeline.indexOf("  publish-production:"),
-      pipeline.indexOf("  smoke-test:"),
-    );
-    expect(hold).toContain("production-disable-auto-build");
-    expect(hold).not.toContain("production-release");
-    expect(hold).toContain("796174527529");
-    expect(hold.indexOf("production-disable-auto-build")).toBeGreaterThan(hold.indexOf("get-caller-identity"));
-    expect(publish.indexOf("update-branch")).toBeLessThan(publish.indexOf("production-release"));
-    expect(publish).toContain("796174527529");
     const contactDeploy = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
     expect(contactDeploy).toContain("EnableTerminationProtection");
     expect(contactDeploy).not.toContain("occasionfun-prod-contact-stack-policy.json");
     expect(contactDeploy).not.toContain("update-termination-protection");
-    expect(contactDeploy.indexOf("npm run build --prefix")).toBeLessThan(contactDeploy.indexOf("sam build --template"));
+    expect(contactDeploy.indexOf("npm run build --prefix")).toBeLessThan(
+      contactDeploy.indexOf("assert-lambda-bundle.mjs"),
+    );
+    expect(contactDeploy.indexOf("assert-lambda-bundle.mjs")).toBeLessThan(
+      contactDeploy.indexOf("sam build --template"),
+    );
     expect(contactDeploy.indexOf("sam build --template")).toBeLessThan(contactDeploy.indexOf("--template-file"));
+    expect(contactDeploy).toContain("ensure_termination_protection");
+    expect(contactDeploy).toContain("PLATFORM_TERMINATION_WAIT_SECONDS");
+    expect(contactDeploy).toContain('if [ "$ENVIRONMENT" = "prod" ]; then');
+    expect(contactDeploy).toContain('elif [ "$ENVIRONMENT" = "platform" ]; then');
+    expect(contactDeploy).not.toContain("update-termination-protection");
+    expect(contactDeploy).toContain('/*|[A-Za-z]:*) artifact="$uri"');
+    expect(contactDeploy).toContain('*) artifact="$build_dir/$uri"');
     expect(contactDeploy).toContain("template.production.yaml");
     expect(contactDeploy).toContain("template.platform.yaml");
     expect(contactDeploy).toContain("SAM build did not produce");
@@ -2267,7 +2283,7 @@ describe("CloudFormation execution role", () => {
     const productionJob = workflow("ci-cd.yml");
     const productionSlice = productionJob.slice(
       productionJob.indexOf("  deploy-production:"),
-      productionJob.indexOf("  publish-production:"),
+      productionJob.indexOf("  smoke-test:"),
     );
     expect(productionSlice).not.toContain("occasionfun-cloudformation-demo");
     expect(productionSlice).not.toContain("AdminDeploymentPhase");
@@ -2315,7 +2331,7 @@ describe("CloudFormation execution role", () => {
 describe("deploy script stable stack statuses", () => {
   const deployScript = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
   const statusCase = deployScript.match(
-    /case "\$stack_status" in\r?\n\s+(CREATE_COMPLETE\|UPDATE_COMPLETE\|UPDATE_ROLLBACK_COMPLETE\|IMPORT_COMPLETE)\)\r?\n\s+require_identity\r?\n\s+if \[ "\$ENVIRONMENT" = "prod" \] \|\| \[ "\$ENVIRONMENT" = "platform" \]; then\r?\n\s+require_termination_protection\r?\n\s+fi\r?\n\s+change_mode="update"\r?\n\s+;;\r?\n\s+\*\)\r?\n\s+echo "Stack \$\{STACK_NAME\} is \$\{stack_status:-unavailable\}\. Refusing to create a change set\."\r?\n\s+exit 1/,
+    /case "\$stack_status" in\r?\n\s+(CREATE_COMPLETE\|UPDATE_COMPLETE\|UPDATE_ROLLBACK_COMPLETE\|IMPORT_COMPLETE)\)\r?\n\s+require_identity\r?\n\s+if \[ "\$ENVIRONMENT" = "prod" \]; then\r?\n\s+require_termination_protection\r?\n\s+elif \[ "\$ENVIRONMENT" = "platform" \]; then\r?\n\s+ensure_termination_protection\r?\n\s+fi\r?\n\s+change_mode="update"\r?\n\s+;;\r?\n\s+\*\)\r?\n\s+echo "Stack \$\{STACK_NAME\} is \$\{stack_status:-unavailable\}\. Refusing to create a change set\."\r?\n\s+exit 1/,
   );
 
   function decision(status: string): "update" | "refuse" {

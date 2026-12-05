@@ -117,7 +117,26 @@ async function readText(response) {
   return response.text();
 }
 
+const CREDENTIAL_ENV = [
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "AWS_SECURITY_TOKEN",
+  "AWS_PROFILE",
+  "AWS_SHARED_CREDENTIALS_FILE",
+  "GITHUB_TOKEN",
+  "GH_TOKEN",
+];
+
+export function assertSmokeHasNoCredentials(env) {
+  const present = CREDENTIAL_ENV.filter((name) => typeof env[name] === "string" && env[name].length > 0);
+  if (present.length > 0) {
+    throw new Error(`Production smoke received credentials: ${present.join(", ")}.`);
+  }
+}
+
 export async function runProductionSmoke({ fetchImpl = fetch, env = process.env } = {}) {
+  assertSmokeHasNoCredentials(env);
   if (env.NEXT_PUBLIC_ANALYTICS_MEASURE_URL || env.ANALYTICS_MEASURE_URL) {
     throw new Error("Production smoke must not be given a country measurement URL.");
   }
