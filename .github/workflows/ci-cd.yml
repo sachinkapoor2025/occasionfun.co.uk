@@ -533,8 +533,9 @@ jobs:
           npm ci --prefix infra/admin
           npm ci --prefix infra/analytics
 
-      - name: Build admin and analytics bundles
+      - name: Build contact, admin, and analytics bundles
         run: |
+          npm run build --prefix infra/contact-api
           npm run build --prefix infra/admin
           npm run build --prefix infra/analytics
           node scripts/stage-admin-bundle.mjs
