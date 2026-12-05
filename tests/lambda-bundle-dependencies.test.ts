@@ -9,7 +9,20 @@ import { contactBundles, contactNodePaths } from "../infra/contact-api/build.mjs
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const requireFromContact = createRequire(path.join(root, "infra/contact-api/package.json"));
-const esbuild = requireFromContact("esbuild") as typeof import("esbuild");
+type ContactEsbuild = {
+  build: (options: {
+    absWorkingDir: string;
+    entryPoints: string[];
+    bundle: boolean;
+    platform: "node";
+    format: "cjs";
+    outfile: string;
+    write?: boolean;
+    logLevel?: "silent";
+    nodePaths?: string[];
+  }) => Promise<unknown>;
+};
+const esbuild = requireFromContact("esbuild") as ContactEsbuild;
 
 const contactOutputs = contactBundles.map(([, outfile]) => path.join(root, "infra/contact-api", outfile));
 const adminOutputs = ["handler.js", "mail.js", "send.js", "schedule.js", "unsubscribe.js"].map((file) =>
