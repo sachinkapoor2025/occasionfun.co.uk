@@ -64,7 +64,8 @@ describe("production platform template", () => {
     expect(platform).toContain("occasionfun-co-uk-prod-chat-email");
     expect(platform).toContain("AllowAdminCreateUserOnly: false");
     expect(platform).toContain("GroupName: admin");
-    expect(platform).toContain("DeletionProtection: ACTIVE");
+    expect(platform).toContain("DeletionProtection: !If [CognitoEstablished, ACTIVE, INACTIVE]");
+    expect(platform).not.toMatch(/^ {6}DeletionProtection: ACTIVE$/m);
   });
 
   it("protects the platform user pool, tables, and chat queues from replacement", () => {
@@ -110,5 +111,57 @@ describe("production platform template", () => {
     const script = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
     expect(script).toContain("infra/iam/occasionfun-prod-platform-stack-policy.json");
     expect(script.match(/retain_platform_stack_policy/g)).toHaveLength(3);
+  });
+
+  it("keeps the first Cognito creation rollbackable and protects the pool after it exists", () => {
+    const script = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
+    const demo = renderContactTemplate(source, "demo");
+    for (const logicalId of ["AdminUserPool", "AdminUserPoolClient", "AdminGroup"]) {
+      const start = platform.indexOf(`  ${logicalId}:`);
+      const next = platform.slice(start + 1).search(/\n {2}[A-Za-z]/);
+      const block = platform.slice(start, start + 1 + next);
+      expect(block).toContain("DeletionPolicy: RetainExceptOnCreate");
+      expect(block).toContain("UpdateReplacePolicy: Retain");
+      expect(block).not.toContain("UpdateReplacePolicy: RetainExceptOnCreate");
+      expect(block).not.toContain("DeletionPolicy: Delete");
+      expect(block).not.toMatch(/DeletionPolicy: Retain\r?\n/);
+    }
+    const poolStart = platform.indexOf("  AdminUserPool:");
+    const poolNext = platform.slice(poolStart + 1).search(/\n {2}[A-Za-z]/);
+    const pool = platform.slice(poolStart, poolStart + 1 + poolNext);
+    expect(pool).toContain("DeletionProtection: !If [CognitoEstablished, ACTIVE, INACTIVE]");
+    expect(pool).not.toContain("DeletionProtection: ACTIVE");
+    expect(platform).toContain("Default: established");
+    expect(platform).toContain("CognitoEstablished: !Equals [!Ref CognitoLifecycle, established]");
+    expect(script.match(/apply_platform_cognito_lifecycle initial/g)).toHaveLength(1);
+    expect(script.match(/apply_platform_cognito_lifecycle established/g)).toHaveLength(2);
+    const firstCall = script.indexOf("\ndeploy_reviewed_change_set\n");
+    const caller = script.slice(script.lastIndexOf('if [ "$ENVIRONMENT" = "platform" ]; then', firstCall), firstCall);
+    expect(caller).toContain("apply_platform_cognito_lifecycle initial");
+    expect(caller).toContain("apply_platform_cognito_lifecycle established");
+    const followup = script.indexOf("Initial platform creation completed.");
+    expect(followup).toBeGreaterThan(firstCall);
+    expect(followup).toBeLessThan(script.lastIndexOf("ensure_termination_protection"));
+    expect(script.indexOf("apply_platform_cognito_lifecycle established", followup)).toBeGreaterThan(followup);
+    const ready = script.slice(
+      script.indexOf("ensure_platform_update_is_ready() {"),
+      script.indexOf("require_platform() {"),
+    );
+    expect(ready).toContain("established)");
+    expect(ready).toContain("ensure_termination_protection");
+    expect(ready).toContain('initial|None|"")');
+    expect(ready).toContain("Deployment stopped.");
+    expect(script).toContain("Refusing to create a change set.");
+    expect(script).not.toContain('ROLLBACK_COMPLETE) change_mode="create"');
+    for (const logicalId of ["AdminUserPool", "AdminUserPoolClient", "AdminGroup"]) {
+      const start = demo.indexOf(`  ${logicalId}:`);
+      const next = demo.slice(start + 1).search(/\n {2}[A-Za-z]/);
+      const block = demo.slice(start, start + 1 + next);
+      expect(block).toContain("DeletionPolicy: Delete");
+      expect(block).toContain("UpdateReplacePolicy: Retain");
+      expect(block).not.toContain("RetainExceptOnCreate");
+    }
+    expect(demo).toContain("DeletionProtection: !If [IsAdminApiPhase, ACTIVE, INACTIVE]");
+    expect(demo).not.toContain("CognitoLifecycle");
   });
 });

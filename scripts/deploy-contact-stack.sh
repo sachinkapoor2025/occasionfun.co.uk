@@ -228,6 +228,31 @@ ensure_termination_protection() {
   done
 }
 
+platform_recorded_cognito_lifecycle() {
+  aws cloudformation describe-stacks \
+    --stack-name "$STACK_NAME" \
+    --region "$AWS_REGION" \
+    --query "Stacks[0].Parameters[?ParameterKey=='CognitoLifecycle'].ParameterValue | [0]" \
+    --output text
+}
+
+ensure_platform_update_is_ready() {
+  local lifecycle
+  lifecycle="$(platform_recorded_cognito_lifecycle)"
+  case "$lifecycle" in
+    established)
+      ensure_termination_protection
+      ;;
+    initial|None|"")
+      echo "Platform Cognito lifecycle is ${lifecycle:-unset}. The established update runs before the termination-protection wait."
+      ;;
+    *)
+      echo "Platform Cognito lifecycle is ${lifecycle}. Deployment stopped."
+      exit 1
+      ;;
+  esac
+}
+
 require_platform() {
   local pool worker
   pool="$(physical_id AdminUserPool)"
@@ -338,7 +363,7 @@ case "$classification" in
         if [ "$ENVIRONMENT" = "prod" ]; then
           require_termination_protection
         elif [ "$ENVIRONMENT" = "platform" ]; then
-          ensure_termination_protection
+          ensure_platform_update_is_ready
         fi
         change_mode="update"
         ;;
@@ -417,6 +442,27 @@ if [ "$ENVIRONMENT" = "platform" ]; then
   S3_PREFIX="prod-platform"
 fi
 
+apply_platform_cognito_lifecycle() {
+  local lifecycle="$1"
+  local rewritten
+  if [ "$ENVIRONMENT" != "platform" ]; then
+    return 0
+  fi
+  case "$lifecycle" in
+    initial|established) ;;
+    *)
+      echo "Platform Cognito lifecycle must be initial or established."
+      exit 1
+      ;;
+  esac
+  rewritten="$(mktemp)"
+  grep -v 'CognitoLifecycle:' "$PARAMETERS_FILE" > "$rewritten" || true
+  printf 'CognitoLifecycle: %s\n' "$lifecycle" >> "$rewritten"
+  PARAMETERS_FILE="$rewritten"
+  echo "Platform Cognito lifecycle for this change set: ${lifecycle}."
+}
+
+deploy_reviewed_change_set() {
 log="$(mktemp)"
 sam_args=(
   deploy
@@ -466,7 +512,7 @@ if grep -q "No changes to deploy" "$log"; then
   if [ "$ENVIRONMENT" = "platform" ]; then
     retain_platform_stack_policy
   fi
-  exit 0
+  return 0
 fi
 
 arn="$(sed -n 's/.*\(arn:aws:cloudformation:[^ ]*changeSet[^ ]*\).*/\1/p' "$log" | tail -n 1 | tr -d '\r')"
@@ -546,6 +592,22 @@ if [ "$change_mode" = "create" ]; then
   aws cloudformation wait stack-create-complete --stack-name "$STACK_NAME" --region "$AWS_REGION"
 else
   aws cloudformation wait stack-update-complete --stack-name "$STACK_NAME" --region "$AWS_REGION"
+fi
+}
+
+if [ "$ENVIRONMENT" = "platform" ]; then
+  if [ "$change_mode" = "create" ]; then
+    apply_platform_cognito_lifecycle initial
+  else
+    apply_platform_cognito_lifecycle established
+  fi
+fi
+deploy_reviewed_change_set
+if [ "$ENVIRONMENT" = "platform" ] && [ "$change_mode" = "create" ]; then
+  echo "Initial platform creation completed. Enabling Cognito deletion protection before later stages."
+  change_mode="update"
+  apply_platform_cognito_lifecycle established
+  deploy_reviewed_change_set
 fi
 
 if [ "$ENVIRONMENT" = "platform" ]; then

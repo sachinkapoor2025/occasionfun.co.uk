@@ -395,4 +395,33 @@ describe("production platform GitHub policy", () => {
     expect(executionText).toContain("function:occasionfun-co-uk-prod-analytics-*");
     expect(executionText).toContain("function:occasionfun-co-uk-prod-marketing-*");
   });
+
+  it("allows DescribeLogGroups only as a separate unrestricted read and keeps log changes scoped", () => {
+    const describe = data.Statement.find((statement) => statement.Sid === "DescribePlatformLogGroups");
+    const manage = data.Statement.find((statement) => statement.Sid === "ManagePlatformLogGroups");
+    expect(describe?.Effect).toBe("Allow");
+    expect(describe?.Action).toBe("logs:DescribeLogGroups");
+    expect(describe?.Resource).toBe("*");
+    expect(manage?.Action).toEqual([
+      "logs:CreateLogGroup",
+      "logs:DeleteLogGroup",
+      "logs:PutRetentionPolicy",
+      "logs:DeleteRetentionPolicy",
+      "logs:TagResource",
+      "logs:UntagResource",
+      "logs:ListTagsForResource",
+    ]);
+    const managedResources = Array.isArray(manage?.Resource) ? manage.Resource : [manage?.Resource];
+    expect(managedResources).toContain(
+      "arn:aws:logs:eu-west-2:796174527529:log-group:/aws/lambda/occasionfun-co-uk-prod-analytics-*",
+    );
+    expect(managedResources).not.toContain("*");
+    expect(data.Statement.filter((statement) => statement.Resource === "*")).toEqual([describe]);
+    for (const document of [platform, execution, data]) {
+      const text = JSON.stringify(document);
+      expect(text).not.toContain("cloudformation:DeleteStack");
+      expect(text).not.toContain("cloudformation:UpdateTerminationProtection");
+    }
+    expect(JSON.stringify(platform)).not.toContain("logs:DescribeLogGroups");
+  });
 });

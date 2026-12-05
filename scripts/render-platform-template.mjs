@@ -32,6 +32,30 @@ function extractRegion(template, beginLabel, endLabel) {
 }
 
 /**
+ * Cognito resources copied from demo use DeletionPolicy Delete so a failed
+ * first creation can roll them back. Production keeps that rollback behaviour
+ * until the stack exists, then protects the pool.
+ *
+ * DeletionPolicy RetainExceptOnCreate deletes these resources when the stack
+ * operation that created them rolls back. After that operation succeeds,
+ * stack deletion and removal from the template retain them.
+ * UpdateReplacePolicy stays Retain, which preserves a pool that a later update
+ * replaces. DeletionProtection stays INACTIVE for CognitoLifecycle=initial so
+ * Cognito accepts the creation rollback. The deploy script uses initial only
+ * while the platform stack is missing. Every update uses established, which
+ * sets DeletionProtection ACTIVE and does not turn it off again.
+ */
+function applyCognitoLifecycle(body) {
+  return body.replaceAll(
+    "    DeletionPolicy: Delete",
+    "    DeletionPolicy: RetainExceptOnCreate",
+  ).replaceAll(
+    "DeletionProtection: !If [IsAdminApiPhase, ACTIVE, INACTIVE]",
+    "DeletionProtection: !If [CognitoEstablished, ACTIVE, INACTIVE]",
+  );
+}
+
+/**
  * Production platform resources copied from the demo regions.
  * The leads table is a parameter, not a resource. Measurement stays off.
  */
@@ -39,11 +63,7 @@ export function renderPlatformTemplate(template) {
   const ending = lineEnding(template);
   let body = REGIONS.map(([begin, end]) => extractRegion(template, begin, end)).join("");
   body = body.replace(/^    Condition: .+(?:\r?\n)/gm, "");
-  body = body.replace(
-    "DeletionProtection: !If [IsAdminApiPhase, ACTIVE, INACTIVE]",
-    "DeletionProtection: ACTIVE",
-  );
-  body = body.replaceAll("DeletionPolicy: Delete", "DeletionPolicy: Retain");
+  body = applyCognitoLifecycle(body);
   body = body.replaceAll('NOTIFICATION_SUBJECT_PREFIX: "[DEMO]"', 'NOTIFICATION_SUBJECT_PREFIX: "[PROD]"');
   body = body.replaceAll("!GetAtt LeadsTable.Arn", "!Ref LeadsTableArn");
   body = body.replaceAll("${LeadsTable.Arn}", "${LeadsTableArn}");
@@ -91,6 +111,18 @@ Parameters:
     Default: ${SMTP_SECRET_ARN}
     AllowedPattern: "^arn:aws:secretsmanager:eu-west-2:796174527529:secret:occasionfun-co-uk/contact/smtp-.+$"
     Description: Existing production contact SMTP secret. This stack does not create a secret.
+  CognitoLifecycle:
+    Type: String
+    Default: established
+    AllowedValues:
+      - initial
+      - established
+    Description: >
+      initial is only for the first creation of a missing platform stack.
+      established keeps Cognito deletion protection active for every update.
+
+Conditions:
+  CognitoEstablished: !Equals [!Ref CognitoLifecycle, established]
 
 Globals:
   Function:
@@ -140,7 +172,10 @@ export function assertPlatformTemplate(template) {
     "TableName: occasionfun-co-uk-prod-traffic-stats",
     "TableName: occasionfun-co-uk-prod-marketing-settings",
     "TableName: occasionfun-co-uk-prod-marketing-credentials",
-    "DeletionProtection: ACTIVE",
+    "DeletionProtection: !If [CognitoEstablished, ACTIVE, INACTIVE]",
+    "DeletionPolicy: RetainExceptOnCreate",
+    "UpdateReplacePolicy: Retain",
+    "CognitoLifecycle:",
     "AllowAdminCreateUserOnly: false",
     "SMTP_SECRET_ARN: !Ref SmtpSecretArn",
     "!Ref LeadsTableName",

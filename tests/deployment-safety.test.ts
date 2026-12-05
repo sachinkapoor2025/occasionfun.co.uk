@@ -2331,7 +2331,7 @@ describe("CloudFormation execution role", () => {
 describe("deploy script stable stack statuses", () => {
   const deployScript = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
   const statusCase = deployScript.match(
-    /case "\$stack_status" in\r?\n\s+(CREATE_COMPLETE\|UPDATE_COMPLETE\|UPDATE_ROLLBACK_COMPLETE\|IMPORT_COMPLETE)\)\r?\n\s+require_identity\r?\n\s+if \[ "\$ENVIRONMENT" = "prod" \]; then\r?\n\s+require_termination_protection\r?\n\s+elif \[ "\$ENVIRONMENT" = "platform" \]; then\r?\n\s+ensure_termination_protection\r?\n\s+fi\r?\n\s+change_mode="update"\r?\n\s+;;\r?\n\s+\*\)\r?\n\s+echo "Stack \$\{STACK_NAME\} is \$\{stack_status:-unavailable\}\. Refusing to create a change set\."\r?\n\s+exit 1/,
+    /case "\$stack_status" in\r?\n\s+(CREATE_COMPLETE\|UPDATE_COMPLETE\|UPDATE_ROLLBACK_COMPLETE\|IMPORT_COMPLETE)\)\r?\n\s+require_identity\r?\n\s+if \[ "\$ENVIRONMENT" = "prod" \]; then\r?\n\s+require_termination_protection\r?\n\s+elif \[ "\$ENVIRONMENT" = "platform" \]; then\r?\n\s+ensure_platform_update_is_ready\r?\n\s+fi\r?\n\s+change_mode="update"\r?\n\s+;;\r?\n\s+\*\)\r?\n\s+echo "Stack \$\{STACK_NAME\} is \$\{stack_status:-unavailable\}\. Refusing to create a change set\."\r?\n\s+exit 1/,
   );
 
   function decision(status: string): "update" | "refuse" {
@@ -2356,6 +2356,7 @@ describe("deploy script stable stack statuses", () => {
       "IMPORT_ROLLBACK_IN_PROGRESS",
       "IMPORT_ROLLBACK_COMPLETE",
       "UPDATE_FAILED",
+      "ROLLBACK_COMPLETE",
       "DELETE_IN_PROGRESS",
       "",
     ]) {
