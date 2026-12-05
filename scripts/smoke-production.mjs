@@ -88,7 +88,8 @@ export function assertMeasurementDisabled(status, body) {
   if (status === 202 || payload?.code === "accepted") {
     throw new Error("Country measurement accepted a record. It must stay disabled.");
   }
-  if (status !== 204 || !payload || payload.code !== "disabled") {
+  const readableBody = typeof body === "string" ? body.trim() : "";
+  if (status !== 204 || (readableBody !== "" && payload?.code !== "disabled")) {
     throw new Error(`Country measurement returned HTTP ${status}. It must stay disabled.`);
   }
 }

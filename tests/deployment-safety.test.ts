@@ -1232,6 +1232,7 @@ describe("production smoke checks", () => {
     expect(() =>
       assertCollectRejected(400, JSON.stringify({ code: "rejected", retry: false, reason: "invalid_body" })),
     ).not.toThrow();
+    expect(() => assertMeasurementDisabled(204, "")).not.toThrow();
     expect(() =>
       assertMeasurementDisabled(204, JSON.stringify({ code: "disabled", retry: false })),
     ).not.toThrow();
@@ -1253,7 +1254,10 @@ describe("production smoke checks", () => {
     expect(() => assertUnauthenticated(403, "Production admin route /health")).toThrow(/HTTP 401/);
     expect(() => assertNonAdminForbidden(401)).toThrow(/HTTP 401/);
     expect(() => assertCollectRejected(202, JSON.stringify({ code: "accepted" }))).toThrow(/page view/);
-    expect(() => assertMeasurementDisabled(202, JSON.stringify({ code: "accepted" }))).toThrow(/disabled/);
+    expect(() => assertMeasurementDisabled(202, JSON.stringify({ code: "accepted" }))).toThrow(
+      /accepted a record/,
+    );
+    expect(() => assertMeasurementDisabled(204, JSON.stringify({ code: "rejected" }))).toThrow(/HTTP 204/);
     expect(() => assertUnsubscribeRejected(200, "You are unsubscribed from OccasionFun marketing email.")).toThrow(
       /changed a subscription/,
     );
