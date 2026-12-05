@@ -8,6 +8,16 @@ export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL="*"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PARAMETER_TEMP_FILES=()
+
+cleanup_parameter_files() {
+  local file
+  [ "${#PARAMETER_TEMP_FILES[@]}" -eq 0 ] && return 0
+  for file in "${PARAMETER_TEMP_FILES[@]}"; do
+    rm -f -- "$file"
+  done
+}
+trap cleanup_parameter_files EXIT
 
 run_node() {
   local script="$1"
@@ -456,14 +466,44 @@ apply_platform_cognito_lifecycle() {
       ;;
   esac
   rewritten="$(mktemp)"
+  PARAMETER_TEMP_FILES+=("$rewritten")
   grep -v 'CognitoLifecycle:' "$PARAMETERS_FILE" > "$rewritten" || true
   printf 'CognitoLifecycle: %s\n' "$lifecycle" >> "$rewritten"
   PARAMETERS_FILE="$rewritten"
   echo "Platform Cognito lifecycle for this change set: ${lifecycle}."
 }
 
+append_sam_parameter_overrides() {
+  local overrides_output override found
+  if ! overrides_output="$(run_node "$ROOT/scripts/sam-parameter-overrides.mjs" --file "$PARAMETERS_FILE")"; then
+    echo "Parameter overrides could not be read. No change set was created."
+    exit 1
+  fi
+  sam_args+=(--parameter-overrides)
+  found=0
+  while IFS= read -r override || [ -n "$override" ]; do
+    override="${override%$'\r'}"
+    if [ -z "$override" ]; then
+      continue
+    fi
+    case "$override" in
+      file://*)
+        echo "Refusing to pass a file URI to sam deploy."
+        exit 1
+        ;;
+    esac
+    sam_args+=("$override")
+    found=1
+  done <<< "$overrides_output"
+  if [ "$found" -eq 0 ]; then
+    echo "Parameter overrides are missing. No change set was created."
+    exit 1
+  fi
+}
+
 deploy_reviewed_change_set() {
 log="$(mktemp)"
+PARAMETER_TEMP_FILES+=("$log")
 sam_args=(
   deploy
   --template-file "$template"
@@ -475,8 +515,8 @@ sam_args=(
   --no-execute-changeset
   --no-confirm-changeset
   --no-fail-on-empty-changeset
-  --parameter-overrides "file://${PARAMETERS_FILE}"
 )
+append_sam_parameter_overrides
 if [ "$ENVIRONMENT" = "demo" ]; then
   sam_args+=(--role-arn "$DEMO_CLOUDFORMATION_ROLE_ARN")
 elif [ "$ENVIRONMENT" = "prod" ]; then
@@ -544,6 +584,7 @@ if [ "${status:-}" != "CREATE_COMPLETE" ]; then
 fi
 
 changes="$(mktemp --suffix=.json)"
+PARAMETER_TEMP_FILES+=("$changes")
 printf '%s' "$description" | jq '{Changes: (.Changes // [])}' > "$changes"
 token="$(printf '%s' "$description" | jq -r '.NextToken // empty')"
 while [ -n "$token" ]; do
