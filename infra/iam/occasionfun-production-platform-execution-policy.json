@@ -37,6 +37,17 @@
       ]
     },
     {
+      "Sid": "SetPlatformFunctionConcurrency",
+      "Effect": "Allow",
+      "Action": "lambda:PutFunctionConcurrency",
+      "Resource": [
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-prod-chat-*",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-prod-admin-*",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-prod-analytics-*",
+        "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-prod-marketing-*"
+      ]
+    },
+    {
       "Sid": "PassPlatformFunctionRoles",
       "Effect": "Allow",
       "Action": "iam:PassRole",

@@ -396,6 +396,25 @@ describe("production platform GitHub policy", () => {
     expect(executionText).toContain("function:occasionfun-co-uk-prod-marketing-*");
   });
 
+  it("allows reserved concurrency only on the production function name patterns", () => {
+    const concurrency = execution.Statement.find((statement) => statement.Sid === "SetPlatformFunctionConcurrency");
+    expect(concurrency?.Effect).toBe("Allow");
+    expect(concurrency?.Action).toBe("lambda:PutFunctionConcurrency");
+    expect(concurrency?.Resource).toEqual([
+      "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-prod-chat-*",
+      "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-prod-admin-*",
+      "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-prod-analytics-*",
+      "arn:aws:lambda:eu-west-2:796174527529:function:occasionfun-co-uk-prod-marketing-*",
+    ]);
+    expect(concurrency?.Resource).not.toContain("*");
+    expect(JSON.stringify(concurrency?.Resource)).not.toContain("event-source-mapping");
+    expect(JSON.stringify(concurrency)).not.toContain("occasionfun-co-uk-demo");
+    expect(JSON.stringify(data)).not.toContain("lambda:PutFunctionConcurrency");
+    expect(JSON.stringify(execution)).not.toContain("lambda:*");
+    const functions = execution.Statement.find((statement) => statement.Sid === "ManagePlatformFunctions");
+    expect(values(functions?.Action)).not.toContain("lambda:PutFunctionConcurrency");
+  });
+
   it("allows DescribeLogGroups only as a separate unrestricted read and keeps log changes scoped", () => {
     const describe = data.Statement.find((statement) => statement.Sid === "DescribePlatformLogGroups");
     const manage = data.Statement.find((statement) => statement.Sid === "ManagePlatformLogGroups");
