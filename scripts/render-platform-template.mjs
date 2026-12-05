@@ -55,6 +55,45 @@ function applyCognitoLifecycle(body) {
   );
 }
 
+const PLATFORM_DATA_TABLES = [
+  "MarketingCampaignTable",
+  "TrafficStatsTable",
+  "MarketingSettingsTable",
+  "VisitorsTable",
+  "MarketingDirectoryTable",
+  "MarketingRateLimitTable",
+  "PageViewsTable",
+  "MarketingCredentialTable",
+];
+
+/**
+ * DynamoDB rejects DeleteTable while DeletionProtectionEnabled is true, so
+ * RetainExceptOnCreate cannot remove a table during the first-create rollback
+ * unless protection is off. CognitoLifecycle=initial leaves it off. The same
+ * established update that protects Cognito then sets it true. An established
+ * update never selects false. UpdateReplacePolicy stays Retain.
+ */
+function applyTableLifecycle(body) {
+  let next = body;
+  for (const logicalId of PLATFORM_DATA_TABLES) {
+    const marker = `  ${logicalId}:`;
+    const start = next.indexOf(marker);
+    if (start === -1) throw new Error(`Platform template is missing ${logicalId}.`);
+    const boundary = next.slice(start + marker.length).search(/\n {2}[A-Za-z]/);
+    const end = boundary === -1 ? next.length : start + marker.length + boundary;
+    const block = next.slice(start, end);
+    if (!block.includes("Type: AWS::DynamoDB::Table") || !block.includes("    DeletionPolicy: Retain")) {
+      throw new Error(`${logicalId} is not a retained DynamoDB table.`);
+    }
+    const updated = block.replace("    DeletionPolicy: Retain", "    DeletionPolicy: RetainExceptOnCreate");
+    next = `${next.slice(0, start)}${updated}${next.slice(end)}`;
+  }
+  return next.replaceAll(
+    "BillingMode: PAY_PER_REQUEST",
+    "BillingMode: PAY_PER_REQUEST\n      DeletionProtectionEnabled: !If [CognitoEstablished, true, false]",
+  );
+}
+
 /**
  * Production platform resources copied from the demo regions.
  * The leads table is a parameter, not a resource. Measurement stays off.
@@ -63,7 +102,7 @@ export function renderPlatformTemplate(template) {
   const ending = lineEnding(template);
   let body = REGIONS.map(([begin, end]) => extractRegion(template, begin, end)).join("");
   body = body.replace(/^    Condition: .+(?:\r?\n)/gm, "");
-  body = applyCognitoLifecycle(body);
+  body = applyTableLifecycle(applyCognitoLifecycle(body));
   body = body.replaceAll('NOTIFICATION_SUBJECT_PREFIX: "[DEMO]"', 'NOTIFICATION_SUBJECT_PREFIX: "[PROD]"');
   body = body.replaceAll("!GetAtt LeadsTable.Arn", "!Ref LeadsTableArn");
   body = body.replaceAll("${LeadsTable.Arn}", "${LeadsTableArn}");
@@ -77,7 +116,6 @@ export function renderPlatformTemplate(template) {
   body = body.replaceAll("          - https://demo.d2oib89bmco9su.amplifyapp.com\r\n", "");
   body = body.replaceAll("          - https://d2oib89bmco9su.amplifyapp.com\r\n", "");
   for (const [from, to] of NAME_REPLACEMENTS) body = body.replaceAll(from, to);
-  body = body.replaceAll("BillingMode: PAY_PER_REQUEST", "BillingMode: PAY_PER_REQUEST\n      DeletionProtectionEnabled: true");
 
   const rendered = `AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
@@ -173,6 +211,7 @@ export function assertPlatformTemplate(template) {
     "TableName: occasionfun-co-uk-prod-marketing-settings",
     "TableName: occasionfun-co-uk-prod-marketing-credentials",
     "DeletionProtection: !If [CognitoEstablished, ACTIVE, INACTIVE]",
+    "DeletionProtectionEnabled: !If [CognitoEstablished, true, false]",
     "DeletionPolicy: RetainExceptOnCreate",
     "UpdateReplacePolicy: Retain",
     "CognitoLifecycle:",
@@ -203,6 +242,7 @@ export function assertPlatformTemplate(template) {
     "LeadsTable:",
     'AGGREGATE_MEASUREMENT_ENABLED: "true"',
     "DeletionPolicy: Delete",
+    "DeletionProtectionEnabled: true",
     "Condition: Deploy",
     'NOTIFICATION_SUBJECT_PREFIX: "[DEMO]"',
   ];
@@ -211,6 +251,9 @@ export function assertPlatformTemplate(template) {
   }
   if ((template.match(/AGGREGATE_MEASUREMENT_ENABLED:/g) ?? []).length !== 1) {
     errors.push("Platform template must set aggregate measurement exactly once.");
+  }
+  if ((template.match(/DeletionProtectionEnabled: !If \[CognitoEstablished, true, false\]/g) ?? []).length !== 8) {
+    errors.push("Platform template must set conditional deletion protection on all eight tables.");
   }
   if (errors.length > 0) throw new Error(errors.join("\n"));
 }

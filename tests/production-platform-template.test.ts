@@ -164,4 +164,68 @@ describe("production platform template", () => {
     expect(demo).toContain("DeletionProtection: !If [IsAdminApiPhase, ACTIVE, INACTIVE]");
     expect(demo).not.toContain("CognitoLifecycle");
   });
+
+  it("leaves the eight platform tables unprotected on first create and protects them after success", () => {
+    const script = readFileSync(path.join(root, "scripts/deploy-contact-stack.sh"), "utf8");
+    const demo = renderContactTemplate(source, "demo");
+    const tables = [
+      "MarketingCampaignTable",
+      "TrafficStatsTable",
+      "MarketingSettingsTable",
+      "VisitorsTable",
+      "MarketingDirectoryTable",
+      "MarketingRateLimitTable",
+      "PageViewsTable",
+      "MarketingCredentialTable",
+    ];
+    for (const logicalId of tables) {
+      const start = platform.indexOf(`  ${logicalId}:`);
+      const next = platform.slice(start + 1).search(/\n {2}[A-Za-z]/);
+      const block = platform.slice(start, start + 1 + next);
+      expect(block).toContain("Type: AWS::DynamoDB::Table");
+      expect(block).toContain("DeletionPolicy: RetainExceptOnCreate");
+      expect(block).toContain("UpdateReplacePolicy: Retain");
+      expect(block).toContain("DeletionProtectionEnabled: !If [CognitoEstablished, true, false]");
+      expect(block).not.toContain("DeletionProtectionEnabled: true");
+      expect(block).not.toContain("DeletionProtectionEnabled: false");
+      expect(block).not.toMatch(/DeletionPolicy: Retain\r?\n/);
+      expect(block).not.toContain("UpdateReplacePolicy: RetainExceptOnCreate");
+      const demoStart = demo.indexOf(`  ${logicalId}:`);
+      const demoNext = demo.slice(demoStart + 1).search(/\n {2}[A-Za-z]/);
+      const demoBlock = demo.slice(demoStart, demoStart + 1 + demoNext);
+      expect(demoBlock).toContain("DeletionPolicy: Retain");
+      expect(demoBlock).toContain("UpdateReplacePolicy: Retain");
+      expect(demoBlock).not.toContain("RetainExceptOnCreate");
+      expect(demoBlock).not.toContain("DeletionProtectionEnabled");
+    }
+    expect(platform.match(/DeletionProtectionEnabled: !If \[CognitoEstablished, true, false\]/g)).toHaveLength(8);
+    for (const logicalId of ["ChatEmailQueue", "ChatEmailDLQ"]) {
+      const start = platform.indexOf(`  ${logicalId}:`);
+      const next = platform.slice(start + 1).search(/\n {2}[A-Za-z]/);
+      const block = platform.slice(start, start + 1 + next);
+      expect(block).not.toContain("RetainExceptOnCreate");
+      expect(block).not.toContain("DeletionProtectionEnabled");
+    }
+    expect(platform).not.toMatch(/^ {2}LeadsTable:/m);
+    expect(platform).toContain("LeadsTableName:");
+    expect(contact).toContain("TableName: occasionfun-co-uk-prod-leads");
+    expect(contact).toContain("DeletionProtectionEnabled: true");
+    const followup = script.indexOf("Initial platform creation completed. Enabling Cognito and DynamoDB deletion protection before later stages.");
+    const firstDeploy = script.indexOf("\ndeploy_reviewed_change_set\n");
+    expect(followup).toBeGreaterThan(firstDeploy);
+    expect(script.indexOf("apply_platform_cognito_lifecycle established", followup)).toBeGreaterThan(followup);
+    expect(followup).toBeLessThan(script.lastIndexOf("ensure_termination_protection"));
+    expect(script.indexOf("retain_platform_stack_policy", followup)).toBeGreaterThan(followup);
+    const ready = script.slice(
+      script.indexOf("ensure_platform_update_is_ready() {"),
+      script.indexOf("require_platform() {"),
+    );
+    expect(ready).toContain("established)");
+    expect(ready).toContain("ensure_termination_protection");
+    expect(ready).toContain('initial|None|"")');
+    expect(script).toContain("Refusing to create a change set.");
+    expect(script).not.toContain('ROLLBACK_COMPLETE) change_mode="create"');
+    expect(script.match(/apply_platform_cognito_lifecycle initial/g)).toHaveLength(1);
+    expect(script.match(/apply_platform_cognito_lifecycle established/g)).toHaveLength(2);
+  });
 });

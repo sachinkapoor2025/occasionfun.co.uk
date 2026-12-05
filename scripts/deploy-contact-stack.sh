@@ -645,7 +645,7 @@ if [ "$ENVIRONMENT" = "platform" ]; then
 fi
 deploy_reviewed_change_set
 if [ "$ENVIRONMENT" = "platform" ] && [ "$change_mode" = "create" ]; then
-  echo "Initial platform creation completed. Enabling Cognito deletion protection before later stages."
+  echo "Initial platform creation completed. Enabling Cognito and DynamoDB deletion protection before later stages."
   change_mode="update"
   apply_platform_cognito_lifecycle established
   deploy_reviewed_change_set
