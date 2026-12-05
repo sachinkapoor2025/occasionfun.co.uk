@@ -1489,6 +1489,10 @@ describe("GitHub Actions workflows", () => {
     );
     expect(platform).toContain("--allow-create true");
     expect(platform).toContain("--stack-name occasionfun-co-uk-prod-platform");
+    expect(platform).toContain("npm run build --prefix infra/contact-api");
+    expect(platform.indexOf("npm run build --prefix infra/contact-api")).toBeLessThan(
+      platform.indexOf("sam build --template template.platform.yaml"),
+    );
     expect(production).toContain(PRODUCTION.table);
     expect(production).toContain(PRODUCTION.contactFunction);
     expect(production).toContain(PRODUCTION.retryFunction);
@@ -1533,6 +1537,11 @@ describe("GitHub Actions workflows", () => {
     expect(contactDeploy).toContain("EnableTerminationProtection");
     expect(contactDeploy).not.toContain("occasionfun-prod-contact-stack-policy.json");
     expect(contactDeploy).not.toContain("update-termination-protection");
+    expect(contactDeploy.indexOf("npm run build --prefix")).toBeLessThan(contactDeploy.indexOf("sam build --template"));
+    expect(contactDeploy.indexOf("sam build --template")).toBeLessThan(contactDeploy.indexOf("--template-file"));
+    expect(contactDeploy).toContain("template.production.yaml");
+    expect(contactDeploy).toContain("template.platform.yaml");
+    expect(contactDeploy).toContain("SAM build did not produce");
     expect(production).not.toContain(DEMO.endpoint);
     expect(production).not.toContain(DEMO.table);
   });

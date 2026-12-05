@@ -310,11 +310,48 @@ case "$classification" in
     ;;
 esac
 
-template="$ROOT/infra/contact-api/.aws-sam/build/template.yaml"
+case "$ENVIRONMENT" in
+  demo) source_template="template.demo.yaml" ;;
+  prod) source_template="template.production.yaml" ;;
+  platform) source_template="template.platform.yaml" ;;
+  *)
+    echo "The deployment environment must be demo, prod, or platform."
+    exit 1
+    ;;
+esac
+if [ ! -f "$ROOT/infra/contact-api/$source_template" ]; then
+  echo "Rendered template ${source_template} is missing."
+  exit 1
+fi
+echo "Building the contact API bundles."
+npm run build --prefix "$ROOT/infra/contact-api"
+echo "Packaging ${source_template}."
+(
+  cd "$ROOT/infra/contact-api"
+  sam build --template "$source_template"
+)
+build_dir="$ROOT/infra/contact-api/.aws-sam/build"
+template="$build_dir/template.yaml"
 if [ ! -f "$template" ]; then
   echo "SAM build output is missing. Run sam build before deployment."
   exit 1
 fi
+while IFS= read -r uri; do
+  uri="${uri%$'\r'}"
+  uri="${uri%\"}"
+  uri="${uri#\"}"
+  uri="${uri%\'}"
+  uri="${uri#\'}"
+  case "$uri" in
+    ""|s3://*|http://*|https://*) continue ;;
+    /*|[A-Za-z]:*) artifact="$uri" ;;
+    *) artifact="$build_dir/$uri" ;;
+  esac
+  if [ ! -e "$artifact" ]; then
+    echo "SAM build did not produce ${uri}. Refusing to package."
+    exit 1
+  fi
+done < <(sed -n 's/^[[:space:]]*CodeUri:[[:space:]]*//p' "$template")
 if [ "$ENVIRONMENT" = "demo" ]; then
   run_node "$ROOT/scripts/assert-demo-analytics-template.mjs" --template "$template"
 fi

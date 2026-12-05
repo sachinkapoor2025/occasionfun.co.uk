@@ -117,7 +117,7 @@ describe("demo analytics template guard", () => {
 
   it("runs the same template check from the deploy script and both GitHub package stages", () => {
     const demoGuard = deployScript.slice(
-      deployScript.indexOf('template="$ROOT/infra/contact-api/.aws-sam/build/template.yaml"'),
+      deployScript.indexOf('build_dir="$ROOT/infra/contact-api/.aws-sam/build"'),
       deployScript.indexOf("sam_args=("),
     );
     expect(demoGuard).toContain('if [ "$ENVIRONMENT" = "demo" ]; then');
