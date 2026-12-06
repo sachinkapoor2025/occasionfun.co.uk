@@ -663,6 +663,227 @@ describe("change set safety", () => {
     })).not.toEqual([]);
   });
 
+  function measureEdgeDetail(
+    name: string,
+    causingEntity: string,
+    source: "ResourceReference" | "ResourceAttribute" = "ResourceReference",
+    requiresRecreation: "Always" | "Conditionally" | "Never" = "Always",
+  ) {
+    return {
+      Target: {
+        Attribute: "Properties",
+        Name: name,
+        RequiresRecreation: requiresRecreation,
+      },
+      Evaluation: requiresRecreation === "Never" ? "Static" : "Dynamic",
+      ChangeSource: source,
+      CausingEntity: causingEntity,
+    };
+  }
+
+  function measureEdgeResourceChange(
+    logicalId: string,
+    resourceType: string,
+    physicalResourceId: string,
+    details: object[],
+    replacement = "Conditional",
+    action = "Modify",
+  ) {
+    return {
+      ResourceChange: {
+        Action: action,
+        LogicalResourceId: logicalId,
+        PhysicalResourceId: physicalResourceId,
+        ResourceType: resourceType,
+        Replacement: replacement,
+        Scope: ["Properties"],
+        Details: details,
+      },
+    };
+  }
+
+  function inPlaceMeasureApi(replacement = "False") {
+    return measureEdgeResourceChange(
+      "MeasureRestApi",
+      "AWS::ApiGateway::RestApi",
+      "djte2mdcw9",
+      [measureEdgeDetail("Policy", "MeasureDistributionArn", "ResourceAttribute", "Never")],
+      replacement,
+    );
+  }
+
+  function conditionalMeasureEdgeChildren() {
+    return [
+      measureEdgeResourceChange(
+        "MeasureEdgeAnalyticsResource",
+        "AWS::ApiGateway::Resource",
+        "mpku3y",
+        [
+          measureEdgeDetail("ParentId", "MeasureRestApi.RootResourceId", "ResourceAttribute", "Conditionally"),
+          measureEdgeDetail("RestApiId", "MeasureRestApi"),
+        ],
+      ),
+      measureEdgeResourceChange(
+        "MeasureEdgeMeasureResource",
+        "AWS::ApiGateway::Resource",
+        "msi9op",
+        [
+          measureEdgeDetail("ParentId", "MeasureEdgeAnalyticsResource"),
+          measureEdgeDetail("RestApiId", "MeasureRestApi"),
+        ],
+      ),
+      measureEdgeResourceChange(
+        "MeasureEdgeMethod",
+        "AWS::ApiGateway::Method",
+        "djte2mdcw9|msi9op|POST",
+        [
+          measureEdgeDetail("ResourceId", "MeasureEdgeMeasureResource"),
+          measureEdgeDetail("RestApiId", "MeasureRestApi"),
+        ],
+      ),
+    ];
+  }
+
+  const stableMeasureEdgeUpdate = {
+    mode: "update" as const,
+    environment: "demo",
+    analyticsDeployment: "enabled",
+    measureEdge: "enabled",
+  };
+
+  it("allows the measurement path to stay conditional while the existing API is not replaced", () => {
+    expect(findUnsafeChanges(
+      [inPlaceMeasureApi(), ...conditionalMeasureEdgeChildren()],
+      stableMeasureEdgeUpdate,
+    )).toEqual([]);
+  });
+
+  it("rejects those conditional measurement resources when the API is replaced or the edit is direct", () => {
+    for (const api of [
+      inPlaceMeasureApi("True"),
+      inPlaceMeasureApi("Conditional"),
+    ]) {
+      const findings = findUnsafeChanges(
+        [api, ...conditionalMeasureEdgeChildren()],
+        stableMeasureEdgeUpdate,
+      );
+      expect(findings.map((finding) => finding.logicalId)).toEqual([
+        "MeasureRestApi",
+        "MeasureEdgeAnalyticsResource",
+        "MeasureEdgeMeasureResource",
+        "MeasureEdgeMethod",
+      ]);
+      expect(findings.every((finding) => finding.reasons.includes("replacement"))).toBe(true);
+    }
+
+    const directPath = conditionalMeasureEdgeChildren();
+    directPath[0] = measureEdgeResourceChange(
+      "MeasureEdgeAnalyticsResource",
+      "AWS::ApiGateway::Resource",
+      "mpku3y",
+      [{
+        Target: { Attribute: "Properties", Name: "PathPart", RequiresRecreation: "Always" },
+        Evaluation: "Static",
+        ChangeSource: "DirectModification",
+        CausingEntity: "MeasureEdgeAnalyticsResource",
+      }],
+    );
+    const directFindings = findUnsafeChanges(
+      [inPlaceMeasureApi(), ...directPath],
+      stableMeasureEdgeUpdate,
+    );
+    expect(directFindings.map((finding) => finding.logicalId)).toEqual([
+      "MeasureEdgeAnalyticsResource",
+      "MeasureEdgeMeasureResource",
+      "MeasureEdgeMethod",
+    ]);
+
+    const replacedChild = conditionalMeasureEdgeChildren();
+    replacedChild[1] = measureEdgeResourceChange(
+      "MeasureEdgeMeasureResource",
+      "AWS::ApiGateway::Resource",
+      "msi9op",
+      [
+        measureEdgeDetail("ParentId", "MeasureEdgeAnalyticsResource"),
+        measureEdgeDetail("RestApiId", "MeasureRestApi"),
+      ],
+      "True",
+    );
+    const replacedFindings = findUnsafeChanges(
+      [inPlaceMeasureApi(), ...replacedChild],
+      stableMeasureEdgeUpdate,
+    );
+    expect(replacedFindings.map((finding) => finding.logicalId)).toEqual([
+      "MeasureEdgeMeasureResource",
+      "MeasureEdgeMethod",
+    ]);
+  });
+
+  it("keeps every unrelated conditional replacement rejected", () => {
+    const unrelated = [
+      measureEdgeResourceChange("MeasureDistribution", "AWS::CloudFront::Distribution", "EACJZZGIH16X1", [
+        measureEdgeDetail("DistributionConfig", "MeasureRestApi"),
+      ]),
+      measureEdgeResourceChange("MeasureEdgeDeployment", "AWS::ApiGateway::Deployment", "w4ydzc", [
+        measureEdgeDetail("RestApiId", "MeasureRestApi"),
+      ]),
+      measureEdgeResourceChange("ContactHttpApi", "AWS::ApiGatewayV2::Api", "0e6zpkvbkj", [
+        measureEdgeDetail("Body", "ContactHttpApi"),
+      ]),
+    ];
+    for (const change of unrelated) {
+      const findings = findUnsafeChanges(
+        [inPlaceMeasureApi(), ...conditionalMeasureEdgeChildren(), change],
+        stableMeasureEdgeUpdate,
+      );
+      expect(findings.map((finding) => finding.logicalId)).toEqual([
+        change.ResourceChange.LogicalResourceId,
+      ]);
+      expect(findings[0]?.reasons).toContain("replacement");
+    }
+    for (const options of [
+      { mode: "update" as const, environment: "prod", analyticsDeployment: "enabled", measureEdge: "enabled" },
+      { mode: "update" as const, environment: "demo", analyticsDeployment: "enabled", measureEdge: "disabled" },
+      { mode: "update" as const, environment: "demo", analyticsDeployment: "disabled", measureEdge: "enabled" },
+      { mode: "update" as const },
+    ]) {
+      const findings = findUnsafeChanges(
+        [inPlaceMeasureApi(), ...conditionalMeasureEdgeChildren()],
+        options,
+      );
+      expect(findings.map((finding) => finding.logicalId)).toEqual([
+        "MeasureEdgeAnalyticsResource",
+        "MeasureEdgeMeasureResource",
+        "MeasureEdgeMethod",
+      ]);
+    }
+    const wrongPhysicalId = conditionalMeasureEdgeChildren();
+    wrongPhysicalId[0] = measureEdgeResourceChange(
+      "MeasureEdgeAnalyticsResource",
+      "AWS::ApiGateway::Resource",
+      "different-resource",
+      [
+        measureEdgeDetail("ParentId", "MeasureRestApi.RootResourceId", "ResourceAttribute", "Conditionally"),
+        measureEdgeDetail("RestApiId", "MeasureRestApi"),
+      ],
+    );
+    expect(findUnsafeChanges(
+      [inPlaceMeasureApi(), ...wrongPhysicalId],
+      stableMeasureEdgeUpdate,
+    ).map((finding) => finding.logicalId)).toEqual([
+      "MeasureEdgeAnalyticsResource",
+      "MeasureEdgeMeasureResource",
+      "MeasureEdgeMethod",
+    ]);
+    const removed = findUnsafeChanges(
+      [conditionalMeasureEdgeChildren()[0]!].map((change) => ({
+        ResourceChange: { ...change.ResourceChange, Action: "Remove", Replacement: "False" },
+      })),
+      stableMeasureEdgeUpdate,
+    );
+    expect(removed[0]?.reasons).toContain("deletion");
+  });
+
   it("refuses replacement or deletion of the existing page-view table", () => {
     for (const replacement of ["True", "Conditional"]) {
       const findings = findUnsafeChanges(

@@ -164,6 +164,39 @@ export const MEASURE_EDGE_UPDATE_ADDITIONS = [
 
 const measureEdgeAdditions = new Set(MEASURE_EDGE_UPDATE_ADDITIONS);
 
+/**
+ * The second edge deploy changes only the REST API resource policy.
+ * These three resources reference that API. Their identifiers require
+ * replacement if the referenced value changes, so CloudFormation reports
+ * Conditional while the reference is still dynamic. The API update itself
+ * does not replace djte2mdcw9, and its root resource id therefore stays put.
+ */
+const MEASURE_EDGE_API = Object.freeze({
+  logicalId: "MeasureRestApi",
+  resourceType: "AWS::ApiGateway::RestApi",
+  physicalResourceId: "djte2mdcw9",
+});
+const MEASURE_EDGE_REFERENCE_UPDATES = Object.freeze({
+  MeasureEdgeAnalyticsResource: Object.freeze({
+    resourceType: "AWS::ApiGateway::Resource",
+    physicalResourceId: "mpku3y",
+  }),
+  MeasureEdgeMeasureResource: Object.freeze({
+    resourceType: "AWS::ApiGateway::Resource",
+    physicalResourceId: "msi9op",
+  }),
+  MeasureEdgeMethod: Object.freeze({
+    resourceType: "AWS::ApiGateway::Method",
+    physicalResourceId: "djte2mdcw9|msi9op|POST",
+  }),
+});
+const MEASURE_EDGE_REFERENCE_PROPERTIES = new Set(["RestApiId", "ParentId", "ResourceId"]);
+const MEASURE_EDGE_REFERENCE_CAUSES = new Set([
+  "MeasureRestApi",
+  "MeasureEdgeAnalyticsResource",
+  "MeasureEdgeMeasureResource",
+]);
+
 function analyticsAdditionsAllowed(environment, analyticsDeployment) {
   return environment === "demo" && analyticsDeployment === "enabled";
 }
@@ -249,6 +282,87 @@ function isStableMarketingPermission(resource, environment, dependenciesStable) 
     (resource.ResourceType ?? "") === "AWS::Lambda::Permission" &&
     DEMO_MARKETING_CONDITIONAL_PERMISSIONS.has(resource.LogicalResourceId ?? "")
   );
+}
+
+function causingLogicalId(entity) {
+  if (typeof entity !== "string" || entity.length === 0) return "";
+  const dot = entity.indexOf(".");
+  return dot === -1 ? entity : entity.slice(0, dot);
+}
+
+function measureRestApiIsInPlace(changes) {
+  const found = resourceChangesFor(changes, MEASURE_EDGE_API.logicalId);
+  if (found.length !== 1) return false;
+  const resource = found[0]?.ResourceChange ?? {};
+  if ((resource.Action ?? "") !== "Modify") return false;
+  if ((resource.Replacement ?? "") !== "False") return false;
+  if ((resource.ResourceType ?? "") !== MEASURE_EDGE_API.resourceType) return false;
+  if ((resource.PhysicalResourceId ?? "") !== MEASURE_EDGE_API.physicalResourceId) return false;
+  const details = detailList(resource);
+  if (!details) return false;
+  return details.every((detail) => detail?.Target?.RequiresRecreation === "Never");
+}
+
+function measureEdgeReferenceDetailsAreSafe(resource) {
+  const details = detailList(resource);
+  if (!details) return false;
+  const scope = resource.Scope;
+  if (scope !== undefined && (!Array.isArray(scope) || scope.some((entry) => entry !== "Properties"))) {
+    return false;
+  }
+  let references = 0;
+  for (const detail of details) {
+    if (detail?.ChangeSource === "DirectModification") return false;
+    if (detail?.Target?.RequiresRecreation === "Never") continue;
+    if (detail?.Evaluation !== "Dynamic") return false;
+    const name = detail?.Target?.Name ?? "";
+    const recreation = detail?.Target?.RequiresRecreation ?? "";
+    const source = detail?.ChangeSource ?? "";
+    const cause = causingLogicalId(detail?.CausingEntity);
+    if (detail?.Target?.Attribute !== "Properties") return false;
+    if (!MEASURE_EDGE_REFERENCE_PROPERTIES.has(name)) return false;
+    if (recreation !== "Always" && recreation !== "Conditionally") return false;
+    if (source !== "ResourceReference" && source !== "ResourceAttribute") return false;
+    if (!MEASURE_EDGE_REFERENCE_CAUSES.has(cause)) return false;
+    references += 1;
+  }
+  return references > 0;
+}
+
+function measureEdgeReferenceCauseIsStable(cause, changes, options) {
+  if (cause === MEASURE_EDGE_API.logicalId) return measureRestApiIsInPlace(changes);
+  const found = resourceChangesFor(changes, cause);
+  if (found.length === 0) return true;
+  if (found.length !== 1) return false;
+  return isStableMeasureEdgeReference(found[0]?.ResourceChange ?? {}, changes, options);
+}
+
+/**
+ * Demo-only exception for the measurement path resources.
+ * Conditional here means an immutable RestApiId, ParentId, or ResourceId is
+ * still a dynamic reference. It is not a replacement while MeasureRestApi
+ * remains djte2mdcw9 and every detail is that reference or an in-place change.
+ * Production, a replaced API, a direct edit, and every other resource stay rejected.
+ */
+function isStableMeasureEdgeReference(resource, changes, options) {
+  const { mode, environment, analyticsDeployment, measureEdge } = options;
+  if (mode !== "update" || environment !== "demo") return false;
+  if (analyticsDeployment !== "enabled" || measureEdge !== "enabled") return false;
+  const logicalId = resource?.LogicalResourceId ?? "";
+  const spec = MEASURE_EDGE_REFERENCE_UPDATES[logicalId];
+  if (!spec) return false;
+  if ((resource.Action ?? "") !== "Modify") return false;
+  if ((resource.Replacement ?? "") !== "Conditional") return false;
+  if ((resource.ResourceType ?? "") !== spec.resourceType) return false;
+  if ((resource.PhysicalResourceId ?? "") !== spec.physicalResourceId) return false;
+  if (!measureRestApiIsInPlace(changes)) return false;
+  if (!measureEdgeReferenceDetailsAreSafe(resource)) return false;
+  const details = detailList(resource) ?? [];
+  for (const detail of details) {
+    if (detail?.Target?.RequiresRecreation === "Never") continue;
+    if (!measureEdgeReferenceCauseIsStable(causingLogicalId(detail?.CausingEntity), changes, options)) return false;
+  }
+  return true;
 }
 
 /**
@@ -541,6 +655,11 @@ export function loadChatScheduleEvidence() {
  * SourceArn still names the existing schedule rule. The function update must
  * stay in place: every function detail must have RequiresRecreation Never.
  * Every other conditional replacement is refused.
+ * A demo measurement update may leave MeasureEdgeAnalyticsResource,
+ * MeasureEdgeMeasureResource, and MeasureEdgeMethod conditional when their
+ * only replacement signal is a dynamic RestApiId, ParentId, or ResourceId
+ * reference and MeasureRestApi djte2mdcw9 is modified without replacement.
+ * Their physical IDs must remain mpku3y, msi9op, and djte2mdcw9|msi9op|POST.
  * Protected logical ids: LeadsTable, ContactFunction, ContactRetryFunction,
  * ContactHttpApi, ContactLogGroup, ContactRetryLogGroup.
  * A create change set may add resources and still may not remove or replace them.
@@ -632,10 +751,17 @@ export function findUnsafeChanges(changes, options = {}) {
     );
     if (action === "Remove") reasons.push("deletion");
     if (chatSchedulePermissionIds.has(logicalId) && action === "Import") reasons.push("import");
+    const measureEdgeReferenceProven = isStableMeasureEdgeReference(resource, changes, {
+      mode,
+      environment,
+      analyticsDeployment,
+      measureEdge,
+    });
     if (
       (replacement === "True" || replacement === "Conditional") &&
       !isStableMarketingPermission(resource, environment, dependenciesStable) &&
-      !chatScheduleProven
+      !chatScheduleProven &&
+      !measureEdgeReferenceProven
     ) {
       reasons.push("replacement");
     }
