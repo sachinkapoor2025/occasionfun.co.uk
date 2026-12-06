@@ -51,7 +51,7 @@ const demoParameters = [
   "AdminDeploymentPhase: api",
   "AnalyticsDeployment: enabled",
   "MeasureEdge: enabled",
-  'MeasureDistributionArn: ""',
+  'MeasureDistributionArn: "arn:aws:cloudfront::796174527529:distribution/EACJZZGIH16X1"',
   "",
 ].join("\n");
 
@@ -149,7 +149,7 @@ describe("SAM parameter overrides", () => {
       AdminDeploymentPhase: "api",
       AnalyticsDeployment: "enabled",
       MeasureEdge: "enabled",
-      MeasureDistributionArn: "",
+      MeasureDistributionArn: "arn:aws:cloudfront::796174527529:distribution/EACJZZGIH16X1",
     });
     expect(values.CognitoLifecycle).toBeUndefined();
     const apply = script.slice(
@@ -161,7 +161,8 @@ describe("SAM parameter overrides", () => {
     expect(workflow("ci-cd.yml")).toContain("AdminDeploymentPhase: api");
     expect(workflow("ci-cd.yml")).toContain("AnalyticsDeployment: enabled");
     expect(workflow("ci-cd.yml")).toContain("MeasureEdge: enabled");
-    expect(workflow("ci-cd.yml")).toContain('MeasureDistributionArn: ""');
+    expect(workflow("ci-cd.yml")).toContain('MeasureDistributionArn: "arn:aws:cloudfront::796174527529:distribution/EACJZZGIH16X1"');
+    expect(workflow("ci-cd.yml")).not.toContain('MeasureDistributionArn: ""');
     const productionJob = workflow("ci-cd.yml").slice(workflow("ci-cd.yml").indexOf("  deploy-production:"));
     expect(productionJob).not.toContain("MeasureEdge");
     expect(samDeploy).toContain('--role-arn "$DEMO_CLOUDFORMATION_ROLE_ARN"');

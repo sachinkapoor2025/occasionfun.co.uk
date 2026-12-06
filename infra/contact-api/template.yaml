@@ -2327,10 +2327,11 @@ Resources:
   # There is no shared secret. The demo execution role denies Secrets Manager writes,
   # and that deny is left unchanged. The origin header value is not a credential.
   # Replacing this API requires setting MEASURE_TRUSTED_API_ID to the new API id in the same change.
-  # After this REST API exists, replace both DemoMeasureRestApi resources
-  # arn:aws:apigateway:eu-west-2::/restapis and arn:aws:apigateway:eu-west-2::/restapis/*
-  # with arn:aws:apigateway:eu-west-2::/restapis/<api-id> and
-  # arn:aws:apigateway:eu-west-2::/restapis/<api-id>/*. Do not add apigateway:DELETE.
+  # DemoMeasureRestApi is limited to this API:
+  # arn:aws:apigateway:eu-west-2::/restapis/djte2mdcw9
+  # arn:aws:apigateway:eu-west-2::/restapis/djte2mdcw9/*
+  # UpdateRestApiPolicy stays on arn:aws:apigateway:eu-west-2::/restapis.
+  # Do not add apigateway:DELETE.
   MeasureRestApi:
     Type: AWS::ApiGateway::RestApi
     Condition: DeployMeasureEdge

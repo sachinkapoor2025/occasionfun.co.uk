@@ -412,7 +412,7 @@ jobs:
           AdminDeploymentPhase: api
           AnalyticsDeployment: enabled
           MeasureEdge: enabled
-          MeasureDistributionArn: ""
+          MeasureDistributionArn: "arn:aws:cloudfront::796174527529:distribution/EACJZZGIH16X1"
           EOF
 
       - name: Update the existing demo stack

@@ -1410,7 +1410,9 @@ describe("GitHub Actions workflows", () => {
     expect(demo).toContain("AdminDeploymentPhase: api");
     expect(demo).toContain("AnalyticsDeployment: enabled");
     expect(demo).toContain("MeasureEdge: enabled");
-    expect(demo).toContain('MeasureDistributionArn: ""');
+    expect(demo).toContain('MeasureDistributionArn: "arn:aws:cloudfront::796174527529:distribution/EACJZZGIH16X1"');
+    expect(demo).not.toContain('MeasureDistributionArn: ""');
+    expect(demo).not.toContain("distribution/*");
     expect(demo).not.toContain("AdminDeploymentPhase: none");
     expect(production).not.toContain("AnalyticsDeployment");
     expect(production).not.toContain("MeasureEdge");

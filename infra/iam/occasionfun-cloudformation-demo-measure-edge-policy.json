@@ -69,8 +69,8 @@
         "apigateway:PATCH"
       ],
       "Resource": [
-        "arn:aws:apigateway:eu-west-2::/restapis",
-        "arn:aws:apigateway:eu-west-2::/restapis/*"
+        "arn:aws:apigateway:eu-west-2::/restapis/djte2mdcw9",
+        "arn:aws:apigateway:eu-west-2::/restapis/djte2mdcw9/*"
       ],
       "Condition": {
         "StringEquals": {

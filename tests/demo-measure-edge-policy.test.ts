@@ -83,8 +83,8 @@ describe("demo measurement edge policy", () => {
       "apigateway:PATCH",
     ]);
     expect(rest?.Resource).toEqual([
-      "arn:aws:apigateway:eu-west-2::/restapis",
-      "arn:aws:apigateway:eu-west-2::/restapis/*",
+      "arn:aws:apigateway:eu-west-2::/restapis/djte2mdcw9",
+      "arn:aws:apigateway:eu-west-2::/restapis/djte2mdcw9/*",
     ]);
     const policy = edge.Statement.find((entry) => entry.Sid === "DemoMeasureRestApiPolicy");
     expect(policy?.Action).toBe("apigateway:UpdateRestApiPolicy");
