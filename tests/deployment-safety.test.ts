@@ -8,6 +8,7 @@ import {
   ADMIN_UPDATE_ADDITIONS,
   MARKETING_UPDATE_ADDITIONS,
   ANALYTICS_UPDATE_ADDITIONS,
+  MEASURE_EDGE_UPDATE_ADDITIONS,
   CHAT_UPDATE_ADDITIONS,
   PRODUCTION_CHAT_ROUTE_ADDITIONS,
   findUnsafeChanges,
@@ -631,6 +632,34 @@ describe("change set safety", () => {
       mode: "update",
       environment: "prod",
       analyticsDeployment: "enabled",
+    })).not.toEqual([]);
+  });
+
+  it("accepts the measurement edge only when demo measurement is explicitly enabled", () => {
+    const additions = MEASURE_EDGE_UPDATE_ADDITIONS.map((logicalId) => ({
+      ResourceChange: {
+        Action: "Add",
+        LogicalResourceId: logicalId,
+        Replacement: "False",
+      },
+    }));
+    expect(new Set(MEASURE_EDGE_UPDATE_ADDITIONS).size).toBe(MEASURE_EDGE_UPDATE_ADDITIONS.length);
+    expect(findUnsafeChanges(additions, {
+      mode: "update",
+      environment: "demo",
+      analyticsDeployment: "enabled",
+    }).some((finding) => finding.reasons.includes("unexpected resource addition"))).toBe(true);
+    expect(findUnsafeChanges(additions, {
+      mode: "update",
+      environment: "demo",
+      analyticsDeployment: "enabled",
+      measureEdge: "enabled",
+    })).toEqual([]);
+    expect(findUnsafeChanges(additions, {
+      mode: "update",
+      environment: "prod",
+      analyticsDeployment: "enabled",
+      measureEdge: "enabled",
     })).not.toEqual([]);
   });
 
@@ -1380,8 +1409,11 @@ describe("GitHub Actions workflows", () => {
     expect(demo).toContain(originsValue(DEMO.origins));
     expect(demo).toContain("AdminDeploymentPhase: api");
     expect(demo).toContain("AnalyticsDeployment: enabled");
+    expect(demo).toContain("MeasureEdge: enabled");
+    expect(demo).toContain('MeasureDistributionArn: ""');
     expect(demo).not.toContain("AdminDeploymentPhase: none");
     expect(production).not.toContain("AnalyticsDeployment");
+    expect(production).not.toContain("MeasureEdge");
     expect(demo).not.toContain("--no-execute");
     expect(demo).toContain(SMTP_SECRET_ARN);
     expect(demo).toContain("aws-region: eu-west-2");

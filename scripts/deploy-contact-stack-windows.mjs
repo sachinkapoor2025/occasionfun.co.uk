@@ -411,6 +411,15 @@ function analyticsDeployment(parameters) {
   return value;
 }
 
+function measureEdge(parameters) {
+  const value = parameters.MeasureEdge ?? "";
+  if (!value) return "disabled";
+  if (value !== "enabled" && value !== "disabled") {
+    throw new Error("MeasureEdge must be enabled or disabled.");
+  }
+  return value;
+}
+
 async function waitForChangeSet(arn) {
   let description = null;
   for (let attempt = 0; attempt < 60; attempt += 1) {
@@ -662,7 +671,11 @@ async function prepareChangeSet(args) {
   const safety = inspectChangeSet(
     { Changes: changes },
     "update",
-    { environment: "demo", analyticsDeployment: analyticsDeployment(parameters) },
+    {
+      environment: "demo",
+      analyticsDeployment: analyticsDeployment(parameters),
+      measureEdge: measureEdge(parameters),
+    },
   );
   if (!safety.ok) {
     console.error(safety.error || "Change set proposes an unsafe resource change and was not executed.");

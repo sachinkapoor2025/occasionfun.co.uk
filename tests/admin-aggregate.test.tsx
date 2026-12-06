@@ -167,10 +167,10 @@ describe("aggregate analytics board", () => {
     expect(views).toHaveTextContent("4");
     expect(screen.getByText("United Kingdom")).toBeVisible();
     expect(screen.getByText("GB")).toBeVisible();
-    expect(screen.getByText("75%")).toBeVisible();
-    expect(screen.getByText("Unknown")).toBeVisible();
-    expect(screen.getByText("ZZ")).toBeVisible();
-    expect(screen.getByText(/Unknown is not a country/)).toBeVisible();
+    expect(screen.getByText("100%")).toBeVisible();
+    expect(screen.queryByText("ZZ")).toBeNull();
+    expect(screen.queryByText("75%")).toBeNull();
+    expect(screen.getByText(/Unknown is not a country. It counts 1 page view/)).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Landing visits" })).toBeNull();
     expect(screen.queryByText("No analytics data available for this period.")).toBeNull();
   });

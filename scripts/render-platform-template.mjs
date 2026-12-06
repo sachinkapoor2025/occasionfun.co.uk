@@ -204,7 +204,7 @@ export function assertPlatformTemplate(template) {
     "FunctionName: occasionfun-co-uk-prod-analytics-ingest",
     "FunctionName: occasionfun-co-uk-prod-analytics-measure",
     'AGGREGATE_MEASUREMENT_ENABLED: "false"',
-    'GEOLITE2_COUNTRY_DB: ""',
+    'MEASURE_TRUSTED_API_ID: ""',
     "TableName: occasionfun-co-uk-prod-visitors",
     "TableName: occasionfun-co-uk-prod-page-views",
     "TableName: occasionfun-co-uk-prod-traffic-stats",

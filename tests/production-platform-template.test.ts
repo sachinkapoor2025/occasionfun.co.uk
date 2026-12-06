@@ -38,7 +38,9 @@ describe("production platform template", () => {
     expect(platform.match(/SMTP_SECRET_ARN: !Ref SmtpSecretArn/g)?.length).toBeGreaterThanOrEqual(3);
     expect(contact.match(/SMTP_SECRET_ARN: !Ref SmtpSecretArn/g)).toHaveLength(2);
     expect(platform.match(/AGGREGATE_MEASUREMENT_ENABLED: "false"/g)).toHaveLength(1);
-    expect(platform).toContain('GEOLITE2_COUNTRY_DB: ""');
+    expect(platform).toContain('MEASURE_TRUSTED_API_ID: ""');
+    expect(platform).not.toContain("AWS::CloudFront::Distribution");
+    expect(platform).not.toContain("ORIGIN_VERIFY_SECRET");
     expect(platform).not.toContain('AGGREGATE_MEASUREMENT_ENABLED: "true"');
     expect(platform).not.toContain("geolite2");
     expect(platform).toContain("[PROD]");

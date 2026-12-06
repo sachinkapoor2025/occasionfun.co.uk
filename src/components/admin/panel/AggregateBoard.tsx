@@ -252,14 +252,16 @@ function ReportView({
   measurementEnabled: boolean;
 }) {
   const stored = reportHasStoredCounts(report);
-  const countryRows = report.countries
-    .filter((country) => country.pageViews > 0)
-    .map((country) => [
-      country.name ?? country.country,
-      country.country,
-      country.pageViews,
-      formatShare(country.percentage ?? 0),
-    ]);
+  const verifiedCountries = report.countries.filter(
+    (country) => country.country !== "ZZ" && country.unknown !== true && country.pageViews > 0,
+  );
+  const verifiedTotal = verifiedCountries.reduce((sum, country) => sum + country.pageViews, 0);
+  const countryRows = verifiedCountries.map((country) => [
+    country.name ?? country.country,
+    country.country,
+    country.pageViews,
+    formatShare(verifiedTotal > 0 ? Math.round((country.pageViews / verifiedTotal) * 1000) / 10 : 0),
+  ]);
   const dailyRows = stored
     ? report.daily
         .filter((day) => day.pageViews > 0 || day.partial)
@@ -277,7 +279,7 @@ function ReportView({
           <ul className="mt-3 space-y-1 text-sm leading-6 text-slate-600">
             <li>Reporting infrastructure is installed.</li>
             <li>No aggregate measurements have been collected.</li>
-            <li>Country counts appear after measurement is approved and a licensed country database is in place.</li>
+            <li>Country counts appear after measurement is approved and CloudFront can supply a verified country.</li>
           </ul>
         </section>
       ) : null}
@@ -296,7 +298,7 @@ function ReportView({
       ) : null}
       {unknown ? (
         <p className="text-sm leading-6 text-slate-600">
-          Unknown is not a country. It counts page views whose country could not be determined.
+          Unknown is not a country. It counts {unknown.pageViews} page {unknown.pageViews === 1 ? "view" : "views"} whose country could not be determined.
         </p>
       ) : null}
       {tableCount > 0 ? (

@@ -612,7 +612,20 @@ if [ "$ENVIRONMENT" = "demo" ]; then
       exit 1
       ;;
   esac
-  checker_args+=(--environment demo --analytics-deployment "$analytics_deployment")
+  measure_edge="$(sed -n 's/^MeasureEdge:[[:space:]]*//p' "$PARAMETERS_FILE" | head -n 1 | tr -d '\r"')"
+  measure_edge="${measure_edge#"${measure_edge%%[![:space:]]*}"}"
+  measure_edge="${measure_edge%"${measure_edge##*[![:space:]]}"}"
+  if [ -z "$measure_edge" ]; then
+    measure_edge="disabled"
+  fi
+  case "$measure_edge" in
+    enabled|disabled) ;;
+    *)
+      echo "MeasureEdge must be enabled or disabled."
+      exit 1
+      ;;
+  esac
+  checker_args+=(--environment demo --analytics-deployment "$analytics_deployment" --measure-edge "$measure_edge")
 elif [ "$ENVIRONMENT" = "prod" ] || [ "$ENVIRONMENT" = "platform" ]; then
   checker_args+=(--environment "$ENVIRONMENT")
 fi

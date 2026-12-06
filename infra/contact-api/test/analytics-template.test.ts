@@ -192,7 +192,9 @@ describe("demo analytics infrastructure", () => {
     expect(fn).toContain("TRAFFIC_STATS_TABLE_NAME: !Ref TrafficStatsTable");
     expect(fn).toContain('AGGREGATE_MEASUREMENT_ENABLED: "false"');
     expect(fn).not.toContain('AGGREGATE_MEASUREMENT_ENABLED: "true"');
-    expect(fn).toContain('GEOLITE2_COUNTRY_DB: ""');
+    expect(fn).toContain('MEASURE_TRUSTED_API_ID: ""');
+    expect(fn).not.toContain("GEOLITE2_COUNTRY_DB");
+    expect(fn).not.toContain("ORIGIN_VERIFY_SECRET");
     expect(fn).not.toContain("VISITORS_TABLE_NAME");
     expect(permission).toContain("POST/analytics/measure");
     expect(permission).toContain("FunctionName: !Ref AnalyticsMeasureFunction");
@@ -274,7 +276,7 @@ describe("demo analytics infrastructure", () => {
       "occasionfun-co-uk-demo-analytics-measure",
       "TRAFFIC_STATS_TABLE_NAME",
       "AGGREGATE_MEASUREMENT_ENABLED",
-      "GEOLITE2_COUNTRY_DB",
+      "MEASURE_TRUSTED_API_ID",
       "/analytics/measure",
       "analytics-measure-dist/",
       "AnalyticsReport",
@@ -302,5 +304,36 @@ describe("demo analytics infrastructure", () => {
     const demo = renderContactTemplate(template, "demo");
     expect(demo).toBe(template);
     expect(demo).toContain("Default: disabled");
+  });
+
+  it("keeps the CloudFront measurement edge disabled and pins one distribution ARN", () => {
+    const edge = template.slice(template.indexOf("  # BEGIN DEMO MEASURE EDGE\n"), template.indexOf("  # END DEMO MEASURE EDGE\n"));
+    expect(parameter).toContain("MeasureEdge:");
+    expect(parameter).toContain("MeasureDistributionArn:");
+    expect(parameter).toContain("Default: disabled");
+    expect(parameter).toContain('AllowedPattern: "^$|^arn:aws:cloudfront::796174527529:distribution/E[A-Z0-9]+$"');
+    expect(template).toContain('!Equals [!Ref MeasureEdge, "enabled"]');
+    expect(template).toContain("MeasureDistributionPinned:");
+    expect(template).not.toContain("distribution/*");
+    expect(block(template, "MeasureDistribution")).toContain("Condition: DeployMeasureEdge");
+    expect(block(template, "MeasureRestApi")).toContain("Condition: DeployMeasureEdge");
+    expect(block(template, "MeasureRestApi")).toContain("ArnEquals:");
+    expect(block(template, "MeasureRestApi")).toContain("!Ref MeasureDistributionArn");
+    expect(block(template, "MeasureRestApi")).toContain("Effect: Deny");
+    expect(block(template, "MeasureRestApi")).not.toMatch(/!Ref MeasureDistribution(?!Arn)/);
+    expect(block(template, "MeasureRestApi")).not.toContain("!GetAtt MeasureDistribution");
+    expect(block(template, "MeasureRestApi")).not.toContain("ArnLike");
+    expect(edge.slice(edge.indexOf("  MeasureDistribution:"))).not.toContain("MeasureDistributionArn");
+    expect(block(template, "MeasureDistribution")).toContain("4135ea2d-6df8-44a3-9df3-4b5a84be39ad");
+    expect(block(template, "MeasureDistribution")).toContain("X-OccasionFun-Origin-Verify");
+    expect(block(template, "MeasureDistribution")).toContain("cloudfront-origin");
+    expect(block(template, "MeasureOriginRequestPolicy")).toContain("CloudFront-Viewer-Country");
+    expect(block(template, "MeasureOriginRequestPolicy")).toContain("allViewerAndWhitelistCloudFront");
+    expect(block(template, "MeasureOriginRequestPolicy")).not.toContain("Tags:");
+    expect(block(template, "MeasureDistribution")).toContain("occasionfun:measure-edge");
+    expect(template).not.toContain("AWS::SecretsManager::Secret");
+    expect(template).not.toContain("ORIGIN_VERIFY_SECRET");
+    expect(block(template, "AnalyticsHttpApi")).toContain("/analytics/collect:");
+    expect(block(template, "AnalyticsHttpApi")).toContain("/analytics/measure:");
   });
 });

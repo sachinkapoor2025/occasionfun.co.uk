@@ -260,3 +260,8 @@ export function countryDisplayName(code: string): string {
   if (code === "ZZ") return "Unknown";
   return COUNTRY_NAMES[code] ?? code;
 }
+
+/** Assigned ISO 3166-1 alpha-2 codes represented by this list. ZZ is not a country. */
+export function isAssignedCountryCode(code: string): boolean {
+  return Object.prototype.hasOwnProperty.call(COUNTRY_NAMES, code);
+}

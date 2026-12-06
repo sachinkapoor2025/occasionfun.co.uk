@@ -50,6 +50,8 @@ const demoParameters = [
   `AllowedOrigins: "${originsValue(DEMO.origins)}"`,
   "AdminDeploymentPhase: api",
   "AnalyticsDeployment: enabled",
+  "MeasureEdge: enabled",
+  'MeasureDistributionArn: ""',
   "",
 ].join("\n");
 
@@ -146,6 +148,8 @@ describe("SAM parameter overrides", () => {
       AllowedOrigins: originsValue(DEMO.origins),
       AdminDeploymentPhase: "api",
       AnalyticsDeployment: "enabled",
+      MeasureEdge: "enabled",
+      MeasureDistributionArn: "",
     });
     expect(values.CognitoLifecycle).toBeUndefined();
     const apply = script.slice(
@@ -156,6 +160,10 @@ describe("SAM parameter overrides", () => {
     expect(apply.indexOf('if [ "$ENVIRONMENT" != "platform" ]; then')).toBeLessThan(apply.indexOf("mktemp"));
     expect(workflow("ci-cd.yml")).toContain("AdminDeploymentPhase: api");
     expect(workflow("ci-cd.yml")).toContain("AnalyticsDeployment: enabled");
+    expect(workflow("ci-cd.yml")).toContain("MeasureEdge: enabled");
+    expect(workflow("ci-cd.yml")).toContain('MeasureDistributionArn: ""');
+    const productionJob = workflow("ci-cd.yml").slice(workflow("ci-cd.yml").indexOf("  deploy-production:"));
+    expect(productionJob).not.toContain("MeasureEdge");
     expect(samDeploy).toContain('--role-arn "$DEMO_CLOUDFORMATION_ROLE_ARN"');
   });
 

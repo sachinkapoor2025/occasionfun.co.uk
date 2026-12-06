@@ -199,6 +199,16 @@ function stripDemoAdmin(template) {
     "BEGIN DEMO MARKETING RESOURCES",
     "END DEMO MARKETING RESOURCES",
   );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO MEASURE EDGE",
+    "END DEMO MEASURE EDGE",
+  );
+  rendered = removeMarkedRegion(
+    rendered,
+    "BEGIN DEMO MEASURE EDGE OUTPUTS",
+    "END DEMO MEASURE EDGE OUTPUTS",
+  );
   for (const leftover of [
     "IsDemo",
     "AdminDeploymentPhase",
@@ -235,7 +245,7 @@ function stripDemoAdmin(template) {
     "occasionfun-co-uk-demo-analytics-measure",
     "TRAFFIC_STATS_TABLE_NAME",
     "AGGREGATE_MEASUREMENT_ENABLED",
-    "GEOLITE2_COUNTRY_DB",
+    "MEASURE_TRUSTED_API_ID",
     "/analytics/measure",
     "analytics-measure-dist/",
     "AnalyticsReport",

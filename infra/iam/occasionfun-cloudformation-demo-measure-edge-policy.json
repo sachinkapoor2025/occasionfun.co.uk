@@ -1,0 +1,82 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CreateDemoMeasureDistribution",
+      "Effect": "Allow",
+      "Action": "cloudfront:CreateDistribution",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/occasionfun:measure-edge": "demo"
+        }
+      }
+    },
+    {
+      "Sid": "TagDemoMeasureDistributionOnCreate",
+      "Effect": "Allow",
+      "Action": "cloudfront:TagResource",
+      "Resource": "arn:aws:cloudfront::796174527529:distribution/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/occasionfun:measure-edge": "demo"
+        }
+      }
+    },
+    {
+      "Sid": "ManageDemoMeasureDistribution",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:GetDistribution",
+        "cloudfront:GetDistributionConfig",
+        "cloudfront:UpdateDistribution",
+        "cloudfront:DeleteDistribution",
+        "cloudfront:TagResource",
+        "cloudfront:UntagResource",
+        "cloudfront:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:cloudfront::796174527529:distribution/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/occasionfun:measure-edge": "demo"
+        }
+      }
+    },
+    {
+      "Sid": "CreateDemoMeasureOriginRequestPolicy",
+      "Effect": "Allow",
+      "Action": "cloudfront:CreateOriginRequestPolicy",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ManageDemoMeasureOriginRequestPolicy",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:GetOriginRequestPolicy",
+        "cloudfront:GetOriginRequestPolicyConfig",
+        "cloudfront:UpdateOriginRequestPolicy",
+        "cloudfront:DeleteOriginRequestPolicy"
+      ],
+      "Resource": "arn:aws:cloudfront::796174527529:origin-request-policy/*"
+    },
+    {
+      "Sid": "DemoMeasureRestApi",
+      "Effect": "Allow",
+      "Action": [
+        "apigateway:GET",
+        "apigateway:POST",
+        "apigateway:PUT",
+        "apigateway:PATCH"
+      ],
+      "Resource": [
+        "arn:aws:apigateway:eu-west-2::/restapis",
+        "arn:aws:apigateway:eu-west-2::/restapis/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2"
+        }
+      }
+    }
+  ]
+}

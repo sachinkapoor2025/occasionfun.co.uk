@@ -78,6 +78,14 @@ export default function PrivacyPage() {
               reference or the session reference, is not being collected and
               does not currently write counts. Country is not measured.
             </p>
+            <p className="mt-3">
+              Proposed wording for review. This collection is not enabled.
+              If aggregate measurement is later approved, a page view could add
+              one to a count for the London date and the country reported by
+              the content network. That count would not store an IP address,
+              a visitor reference, or a precise location. This sentence is not
+              the current notice.
+            </p>
           </section>
 
           <section>

@@ -492,7 +492,7 @@ function CountryPanel({
         <div>
           <h3 className="text-sm font-semibold text-navy-900">World traffic</h3>
           <p className="mt-1 text-xs leading-5 text-slate-500">
-            Only stored country codes are shown. Missing codes are not plotted and are not treated as zero.
+            Local schematic map. Only stored country codes are shown. Missing codes are not plotted and are not treated as zero.
           </p>
         </div>
         {selected ? (
@@ -515,6 +515,12 @@ function CountryPanel({
           <CountryDetail slices={visible.identified} others={visible.others} selected={selected} onSelect={onSelect} />
         </div>
       )}
+      {model && model.identified.length > 0 && (model.unknown.visits > 0 || model.unknown.pageViews > 0) ? (
+        <p className="mt-3 text-sm leading-6 text-slate-600">
+          Unknown country traffic is separate: {model.unknown.pageViews} page views
+          {model.unknown.visits > 0 ? ` and ${model.unknown.visits} visits` : ""}. It is not shown as a country.
+        </p>
+      ) : null}
       {unplotted.length > 0 ? (
         <p className="mt-3 text-sm leading-6 text-slate-600">
           {unplotted.map((item) => item.name).join(", ")} {unplotted.length === 1 ? "has" : "have"} a stored country code but no map position in this dashboard.
@@ -540,6 +546,27 @@ function CountryEmpty({ unknown }: { unknown: { visits: number; pageViews: numbe
   );
 }
 
+/**
+ * Original schematic continents on an equirectangular chart.
+ * This is not traced from a third-party map and does not call a map service.
+ */
+function LocalWorldChart({ width, height }: { width: number; height: number }) {
+  return (
+    <g aria-hidden="true">
+      <rect width={width} height={height} fill="#e7eef6" />
+      {[0, 1, 2, 3].map((row) => (
+        <line key={`row-${row}`} x1="0" x2={width} y1={(height / 4) * row} y2={(height / 4) * row} stroke="#d5e0ea" />
+      ))}
+      <ellipse cx="150" cy="95" rx="78" ry="48" fill="#d5e2d8" />
+      <ellipse cx="200" cy="185" rx="36" ry="52" fill="#d5e2d8" />
+      <ellipse cx="330" cy="85" rx="36" ry="30" fill="#d5e2d8" />
+      <ellipse cx="345" cy="155" rx="42" ry="52" fill="#d5e2d8" />
+      <ellipse cx="455" cy="105" rx="85" ry="48" fill="#d5e2d8" />
+      <ellipse cx="530" cy="195" rx="42" ry="24" fill="#d5e2d8" />
+    </g>
+  );
+}
+
 function CountryMap({
   slices,
   selected,
@@ -557,9 +584,7 @@ function CountryMap({
   return (
     <div>
       <svg viewBox={`0 0 ${width} ${height}`} className="h-64 w-full rounded-md bg-[#e7eef6]" role="img" aria-label="Countries with stored traffic">
-        {[0, 1, 2, 3].map((row) => (
-          <line key={`row-${row}`} x1="0" x2={width} y1={(height / 4) * row} y2={(height / 4) * row} stroke="#d5e0ea" />
-        ))}
+        <LocalWorldChart width={width} height={height} />
         {slices.map((item) => {
           const position = countryPosition(item.country);
           if (!position) return null;

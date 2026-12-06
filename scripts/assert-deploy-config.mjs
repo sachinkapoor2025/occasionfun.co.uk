@@ -125,6 +125,13 @@ export function assertDeployConfig(input) {
   if (input.environment === "prod" && analyticsDeployment) {
     errors.push("Production parameters must not set AnalyticsDeployment.");
   }
+  const measureEdge = input.parameters.MeasureEdge;
+  if (measureEdge && measureEdge !== "enabled" && measureEdge !== "disabled") {
+    errors.push("MeasureEdge must be enabled or disabled.");
+  }
+  if (input.environment === "prod" && measureEdge) {
+    errors.push("Production parameters must not set MeasureEdge.");
+  }
   if (input.environment === "demo") {
     if (input.expectedApiId !== DEMO.apiId) errors.push("Demo API id must stay 0e6zpkvbkj.");
     if (input.expectedEndpoint !== DEMO.endpoint) {

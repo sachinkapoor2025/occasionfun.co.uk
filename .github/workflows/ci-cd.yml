@@ -411,6 +411,8 @@ jobs:
           AllowedOrigins: "https://occasionfun.co.uk,https://www.occasionfun.co.uk,https://d2oib89bmco9su.amplifyapp.com,https://demo.d2oib89bmco9su.amplifyapp.com"
           AdminDeploymentPhase: api
           AnalyticsDeployment: enabled
+          MeasureEdge: enabled
+          MeasureDistributionArn: ""
           EOF
 
       - name: Update the existing demo stack

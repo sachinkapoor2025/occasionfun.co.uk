@@ -1,16 +1,17 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { acceptAggregateMeasurement } from "@/lib/analytics/aggregate";
-import { countryFromIp, isNonPublicAddress, openCountryReader, type CountryLookup } from "../src/country";
+import { trustedViewerCountry } from "../src/country";
 import { handleMeasure, type MeasureDependencies, type MeasureEvent, type MeasureLog } from "../src/measure";
 import { COUNTER_UPDATE_EXPRESSION, type CounterUpdate, type TrafficUpdate } from "../src/traffic-stats";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NOW = new Date("2026-11-24T12:00:00.000Z");
 const SOURCE_IP = "203.0.113.50";
+const TRUSTED_API = "measure-rest-api";
+const PUBLIC_API = "public-http-api";
 const CONSENT = {
   version: 1,
   value: "all",
@@ -30,22 +31,30 @@ function memoryUpdates(): TrafficUpdate & { calls: CounterUpdate[] } {
   };
 }
 
-function event(body: unknown, extra: Partial<MeasureEvent> = {}, includeConsent = true): MeasureEvent {
+function event(
+  body: unknown,
+  extra: Partial<MeasureEvent> = {},
+  includeConsent = true,
+  trust?: { country: string; apiId?: string },
+): MeasureEvent {
   const payload =
     includeConsent && body && typeof body === "object" && !Array.isArray(body)
       ? { ...body, consent: CONSENT }
       : body;
+  const headers: Record<string, string> = {
+    referer: REFERER,
+    "user-agent": USER_AGENT,
+    "CloudFront-Viewer-Country": trust?.country ?? "US",
+    "X-Forwarded-For": "8.8.8.8",
+    "X-OccasionFun-Origin-Verify": "forged-by-caller",
+  };
   return {
     body: JSON.stringify(payload),
-    headers: {
-      referer: REFERER,
-      "user-agent": USER_AGENT,
-      "CloudFront-Viewer-Country": "US",
-      "X-Forwarded-For": "8.8.8.8",
-    },
+    headers,
     requestContext: {
+      apiId: trust ? (trust.apiId ?? TRUSTED_API) : PUBLIC_API,
       requestId: "req-1",
-      http: { method: "POST", sourceIp: SOURCE_IP },
+      http: { method: "POST" },
     },
     ...extra,
   };
@@ -53,29 +62,23 @@ function event(body: unknown, extra: Partial<MeasureEvent> = {}, includeConsent 
 
 function dependencies(overrides: {
   enabled?: boolean;
+  trustedApiId?: string;
   dynamo?: TrafficUpdate & { calls: CounterUpdate[] };
-  countryFor?: MeasureDependencies["countryFor"];
 } = {}): MeasureDependencies & {
   dynamo: TrafficUpdate & { calls: CounterUpdate[] };
   logs: MeasureLog[];
-  seenIps: Array<string | undefined>;
 } {
   const logs: MeasureLog[] = [];
-  const seenIps: Array<string | undefined> = [];
   return {
     tableName: "occasionfun-co-uk-demo-traffic-stats",
     enabled: overrides.enabled ?? true,
+    trustedApiId: overrides.trustedApiId ?? TRUSTED_API,
     now: () => NOW,
     dynamo: overrides.dynamo ?? memoryUpdates(),
-    countryFor: overrides.countryFor ?? ((ip) => {
-      seenIps.push(ip);
-      return ip === SOURCE_IP ? "FR" : undefined;
-    }),
     log(entry) {
       logs.push(entry);
     },
     logs,
-    seenIps,
   };
 }
 
@@ -86,7 +89,7 @@ function parsed(response: { body: string }): Record<string, unknown> {
 describe("aggregate measurement handler", () => {
   it("accepts a page view and writes one country counter", async () => {
     const deps = dependencies();
-    const response = await handleMeasure(event({ pagePath: "/", landing: true }), deps);
+    const response = await handleMeasure(event({ pagePath: "/", landing: true }, {}, true, { country: "FR" }), deps);
     expect(response.statusCode).toBe(202);
     expect(parsed(response)).toEqual({ code: "accepted", retry: false });
     expect(deps.dynamo.calls).toHaveLength(1);
@@ -116,22 +119,24 @@ describe("aggregate measurement handler", () => {
     expect(JSON.stringify(deps.logs)).not.toContain("visitor-1");
   });
 
-  it("derives country from sourceIp and ignores forged country headers", async () => {
+  it("derives country from a verified CloudFront header and ignores a forged header", async () => {
     const deps = dependencies();
-    const response = await handleMeasure(event({ pagePath: "/", landing: false }), deps);
-    expect(response.statusCode).toBe(202);
-    expect(deps.seenIps).toEqual([SOURCE_IP]);
-    expect(deps.dynamo.calls).toHaveLength(1);
-    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":country"]).toBe("FR");
+    const forged = await handleMeasure(event({ pagePath: "/", landing: false }), deps);
+    const verified = await handleMeasure(
+      event({ pagePath: "/contact", landing: false }, {}, true, { country: "FR" }),
+      deps,
+    );
+    expect(forged.statusCode).toBe(202);
+    expect(verified.statusCode).toBe(202);
+    expect(deps.dynamo.calls.map((call) => call.ExpressionAttributeValues[":country"])).toEqual(["ZZ", "FR"]);
     const stored = JSON.stringify(deps.dynamo.calls);
-    expect(stored).not.toContain("US");
     expect(stored).not.toContain("8.8.8.8");
     expect(stored).not.toContain(SOURCE_IP);
     expect(stored).not.toContain("UniqueAgentToken");
     expect(stored).not.toContain("UniqueQueryToken");
     expect(stored).not.toContain("utm_source");
     expect(JSON.stringify(deps.logs)).not.toContain(SOURCE_IP);
-    expect(parsed(response)).not.toHaveProperty("country");
+    expect(parsed(verified)).not.toHaveProperty("country");
   });
 
   it("stores ZZ when the address is missing", async () => {
@@ -144,14 +149,14 @@ describe("aggregate measurement handler", () => {
       deps,
     );
     expect(response.statusCode).toBe(202);
-    expect(deps.seenIps).toEqual([undefined]);
     expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":country"]).toBe("ZZ");
+    expect(JSON.stringify(deps.dynamo.calls)).not.toContain(SOURCE_IP);
   });
 
   it("adds one to the same country counter for repeated page views", async () => {
     const deps = dependencies();
-    await handleMeasure(event({ pagePath: "/", landing: true }), deps);
-    await handleMeasure(event({ pagePath: "/about", landing: false }), deps);
+    await handleMeasure(event({ pagePath: "/", landing: true }, {}, true, { country: "FR" }), deps);
+    await handleMeasure(event({ pagePath: "/about", landing: false }, {}, true, { country: "fr" }), deps);
     const expected = acceptAggregateMeasurement(
       { pagePath: "/", landing: true, consent: CONSENT },
       { country: "FR", now: NOW },
@@ -172,24 +177,16 @@ describe("aggregate measurement handler", () => {
     }
   });
 
-  it("passes a public IPv6 address to the country lookup and does not store it", async () => {
-    const deps = dependencies({
-      countryFor(ip) {
-        deps.seenIps.push(ip);
-        return ip === "2001:4860:4860::8888" ? "US" : undefined;
-      },
-    });
+  it("does not store a source address when a verified country is present", async () => {
+    const deps = dependencies();
     const response = await handleMeasure(
-      event(
-        { pagePath: "/", landing: false },
-        { requestContext: { requestId: "req-1", http: { method: "POST", sourceIp: "2001:4860:4860::8888" } } },
-      ),
+      event({ pagePath: "/", landing: false }, {}, true, { country: "US" }),
       deps,
     );
     expect(response.statusCode).toBe(202);
-    expect(deps.seenIps).toEqual(["2001:4860:4860::8888"]);
     expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":country"]).toBe("US");
     expect(JSON.stringify(deps.dynamo.calls)).not.toContain("2001:4860:4860::8888");
+    expect(JSON.stringify(deps.dynamo.calls)).not.toContain(SOURCE_IP);
     expect(response.body).not.toContain("2001:4860:4860::8888");
   });
 
@@ -212,9 +209,6 @@ describe("aggregate measurement handler", () => {
         async update() {
           throw new Error("dynamo must not be called");
         },
-      },
-      countryFor() {
-        throw new Error("country must not be resolved");
       },
     });
     const response = await handleMeasure(event({ pagePath: "/", landing: true, country: "US" }), deps);
@@ -244,67 +238,55 @@ describe("aggregate measurement handler", () => {
     expect(response.body).not.toContain(SOURCE_IP);
   });
 
-  it("stores ZZ when the country database cannot classify a public address", async () => {
-    const deps = dependencies({
-      countryFor(ip) {
-        deps.seenIps.push(ip);
-        return undefined;
-      },
-    });
-    const response = await handleMeasure(event({ pagePath: "/", landing: false }), deps);
-    expect(response.statusCode).toBe(202);
-    expect(deps.dynamo.calls[0]?.ExpressionAttributeValues[":country"]).toBe("ZZ");
+  it("stores ZZ for a missing header, an invalid code, or a direct API call", async () => {
+    const deps = dependencies();
+    const missing = await handleMeasure(
+      event({ pagePath: "/", landing: false }, { headers: { "content-type": "application/json" } }, true, { country: "GB" }),
+      deps,
+    );
+    const invalid = await handleMeasure(
+      event({ pagePath: "/", landing: false }, {}, true, { country: "United Kingdom" }),
+      deps,
+    );
+    const direct = await handleMeasure(
+      event({ pagePath: "/", landing: false }, {}, true, { country: "FR", apiId: PUBLIC_API }),
+      deps,
+    );
+    expect([missing.statusCode, invalid.statusCode, direct.statusCode]).toEqual([202, 202, 202]);
+    expect(deps.dynamo.calls.map((call) => call.ExpressionAttributeValues[":country"])).toEqual(["ZZ", "ZZ", "ZZ"]);
     expect(JSON.stringify(deps.dynamo.calls)).not.toContain(SOURCE_IP);
-    expect(response.body).not.toContain(SOURCE_IP);
+    expect(JSON.stringify(deps.dynamo.calls)).not.toContain("FR");
+  });
+
+  it("stores ZZ when the protected API id is not configured", async () => {
+    const unconfigured = dependencies({ trustedApiId: "" });
+    await handleMeasure(event({ pagePath: "/", landing: false }, {}, true, { country: "FR" }), unconfigured);
+    expect(unconfigured.dynamo.calls[0]?.ExpressionAttributeValues[":country"]).toBe("ZZ");
+    expect(JSON.stringify(unconfigured.dynamo.calls)).not.toContain("FR");
   });
 });
 
-describe("offline country lookup", () => {
-  const reader: CountryLookup = {
-    get(ip) {
-      seen.push(ip);
-      if (ip === "1.1.1.1") return { country: { iso_code: "au" } };
-      if (ip === "2001:4860:4860::8888") return { country: { iso_code: "US" } };
-      if (ip === "8.8.4.4") return { country: { iso_code: "United Kingdom" } };
-      if (ip === "9.9.9.9") throw new Error(`lookup failed for ${ip}`);
-      return null;
-    },
+describe("trusted viewer country", () => {
+  const headers = {
+    "CloudFront-Viewer-Country": "fr",
+    "X-OccasionFun-Origin-Verify": "forged-by-caller",
+    "X-Forwarded-For": SOURCE_IP,
   };
-  let seen: string[] = [];
 
-  it("returns undefined for a missing, private, or failed lookup", () => {
-    seen = [];
-    expect(countryFromIp(undefined, reader)).toBeUndefined();
-    expect(countryFromIp("", reader)).toBeUndefined();
-    for (const ip of ["10.1.2.3", "172.16.5.1", "192.168.1.20", "127.0.0.1", "169.254.1.1", "::1", "fc00::1", "fe80::1", "::ffff:10.0.0.1", "not-an-ip"]) {
-      expect(isNonPublicAddress(ip)).toBe(true);
-      expect(countryFromIp(ip, reader)).toBeUndefined();
-    }
-    expect(countryFromIp("1.1.1.1", null)).toBeUndefined();
-    expect(countryFromIp("8.8.4.4", reader)).toBeUndefined();
-    expect(countryFromIp("9.9.9.9", reader)).toBeUndefined();
-    expect(countryFromIp("203.0.113.10", reader)).toBeUndefined();
-    expect(seen).not.toContain("10.1.2.3");
-    expect(seen).not.toContain("::1");
+  it("accepts an assigned country only for the protected API id", () => {
+    expect(trustedViewerCountry(headers, TRUSTED_API, TRUSTED_API)).toBe("FR");
+    expect(trustedViewerCountry({ ...headers, "CloudFront-Viewer-Country": "gb" }, TRUSTED_API, TRUSTED_API)).toBe("GB");
   });
 
-  it("reads a public address from the local reader only", () => {
-    seen = [];
-    expect(countryFromIp("1.1.1.1", reader)).toBe("AU");
-    expect(countryFromIp("2001:4860:4860::8888", reader)).toBe("US");
-    expect(seen).toEqual(["1.1.1.1", "2001:4860:4860::8888"]);
-  });
-
-  it("fails closed when the database path is missing or unreadable", async () => {
-    expect(await openCountryReader(undefined)).toBeNull();
-    expect(await openCountryReader("")).toBeNull();
-    expect(await openCountryReader("   ")).toBeNull();
-    const directory = mkdtempSync(path.join(tmpdir(), "geolite-"));
-    const missing = path.join(directory, "GeoLite2-Country.mmdb");
-    expect(await openCountryReader(missing)).toBeNull();
-    const corrupt = path.join(directory, "corrupt.mmdb");
-    writeFileSync(corrupt, "not a maxmind database");
-    expect(await openCountryReader(corrupt)).toBeNull();
+  it("rejects a direct call, a forged header, and codes that are not assigned countries", () => {
+    expect(trustedViewerCountry(headers, PUBLIC_API, TRUSTED_API)).toBeUndefined();
+    expect(trustedViewerCountry(headers, TRUSTED_API, "")).toBeUndefined();
+    expect(trustedViewerCountry(headers, TRUSTED_API, "   ")).toBeUndefined();
+    expect(trustedViewerCountry({ "CloudFront-Viewer-Country": "FR" }, undefined, TRUSTED_API)).toBeUndefined();
+    expect(trustedViewerCountry({ ...headers, "CloudFront-Viewer-Country": "France" }, TRUSTED_API, TRUSTED_API)).toBeUndefined();
+    expect(trustedViewerCountry({ ...headers, "CloudFront-Viewer-Country": "ZZ" }, TRUSTED_API, TRUSTED_API)).toBeUndefined();
+    expect(trustedViewerCountry({ ...headers, "CloudFront-Viewer-Country": "XX" }, TRUSTED_API, TRUSTED_API)).toBeUndefined();
+    expect(trustedViewerCountry({ ...headers, "CloudFront-Viewer-Country": "UK" }, TRUSTED_API, TRUSTED_API)).toBeUndefined();
   });
 });
 
@@ -315,12 +297,20 @@ describe("measurement source boundaries", () => {
     const country = readFileSync(path.join(packageRoot, "src/country.ts"), "utf8");
     expect(measure).not.toContain("collector");
     expect(measure).not.toContain("consent");
-    expect(measure).not.toContain("CloudFront-Viewer-Country");
-    expect(measure).not.toContain("x-forwarded-for");
+    expect(measure).not.toContain("sourceIp");
+    expect(measure).not.toContain("maxmind");
+    expect(measure).not.toContain("GEOLITE");
+    expect(measure).toContain("trustedViewerCountry");
     expect(measure).toContain('AGGREGATE_MEASUREMENT_ENABLED === "true"');
     expect(storage).not.toContain("Scan");
     expect(storage).not.toContain("sourceIp");
     expect(storage).toContain("ADD #count :one");
+    expect(country).toContain("cloudfront-viewer-country");
+    expect(country).toContain("isAssignedCountryCode");
+    expect(country).not.toContain("maxmind");
+    expect(country).not.toContain("ORIGIN_VERIFY_SECRET");
+    expect(measure).toContain("MEASURE_TRUSTED_API_ID");
+    expect(measure).not.toContain("ORIGIN_VERIFY_SECRET");
     expect(country).not.toContain("fetch(");
     expect(country).not.toContain("https.request");
   });

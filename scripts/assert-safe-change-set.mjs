@@ -147,8 +147,29 @@ const analyticsAdditions = new Set(ANALYTICS_UPDATE_ADDITIONS);
 const marketingAdditions = new Set(MARKETING_UPDATE_ADDITIONS);
 const chatAdditions = new Set(CHAT_UPDATE_ADDITIONS);
 
+/**
+ * Exact logical IDs a demo update may add only when MeasureEdge is enabled.
+ * The default deployment leaves them out of the change set. Production never adds them.
+ */
+export const MEASURE_EDGE_UPDATE_ADDITIONS = [
+  "MeasureRestApi",
+  "MeasureEdgeAnalyticsResource",
+  "MeasureEdgeMeasureResource",
+  "MeasureEdgeMethod",
+  "MeasureEdgeDeployment",
+  "MeasureEdgeInvokePermission",
+  "MeasureOriginRequestPolicy",
+  "MeasureDistribution",
+];
+
+const measureEdgeAdditions = new Set(MEASURE_EDGE_UPDATE_ADDITIONS);
+
 function analyticsAdditionsAllowed(environment, analyticsDeployment) {
   return environment === "demo" && analyticsDeployment === "enabled";
+}
+
+function measureEdgeAdditionsAllowed(environment, analyticsDeployment, measureEdge) {
+  return analyticsAdditionsAllowed(environment, analyticsDeployment) && measureEdge === "enabled";
 }
 
 function marketingAdditionsAllowed(environment) {
@@ -556,6 +577,7 @@ export function loadChatScheduleEvidence() {
  * @property {string} [mode]
  * @property {string} [environment]
  * @property {string} [analyticsDeployment]
+ * @property {string} [measureEdge]
  * @property {ChatScheduleEvidence} [chatScheduleEvidence]
  */
 
@@ -568,11 +590,15 @@ export function findUnsafeChanges(changes, options = {}) {
     mode,
     environment = "",
     analyticsDeployment = "disabled",
+    measureEdge = "disabled",
     chatScheduleEvidence,
   } = options;
   const allowedAdditions = new Set(adminAdditions);
   if (analyticsAdditionsAllowed(environment, analyticsDeployment)) {
     for (const logicalId of analyticsAdditions) allowedAdditions.add(logicalId);
+  }
+  if (measureEdgeAdditionsAllowed(environment, analyticsDeployment, measureEdge)) {
+    for (const logicalId of measureEdgeAdditions) allowedAdditions.add(logicalId);
   }
   if (marketingAdditionsAllowed(environment)) {
     for (const logicalId of marketingAdditions) allowedAdditions.add(logicalId);
@@ -667,6 +693,7 @@ export function inspectChangeSet(payload, mode, options = {}) {
     mode,
     environment: options.environment,
     analyticsDeployment: options.analyticsDeployment,
+    measureEdge: options.measureEdge,
     chatScheduleEvidence: options.chatScheduleEvidence,
   });
   if (findings.length > 0) {
@@ -743,6 +770,7 @@ if (invokedDirectly) {
     const options = {
       environment: readOptionalArgument(process.argv, "--environment"),
       analyticsDeployment: readOptionalArgument(process.argv, "--analytics-deployment"),
+      measureEdge: readOptionalArgument(process.argv, "--measure-edge"),
     };
     let text;
     try {

@@ -68,6 +68,29 @@ Parameters:
       Demo contact stack only. disabled creates no analytics tables, function,
       or API. enabled creates them. Production rendering removes this parameter,
       so it cannot turn analytics on in production.
+  MeasureEdge:
+    Type: String
+    Default: disabled
+    AllowedValues:
+      - disabled
+      - enabled
+    Description: >
+      Demo only. disabled does not create the CloudFront measurement edge.
+      enabled creates a REST API for POST /analytics/measure and one CloudFront
+      distribution in front of it. The public HTTP API route stays in place
+      and cannot record a trusted country. Leave this disabled until the
+      deployment role can create these resources and the distribution ARN is
+      reviewed. Do not put a secret in this template.
+  MeasureDistributionArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws:cloudfront::796174527529:distribution/E[A-Z0-9]+$"
+    Description: >
+      Exact CloudFront distribution ARN allowed to invoke the measurement REST API.
+      Leave this empty on the first edge deployment. The API then denies every caller.
+      After that distribution exists, set this to its ARN and deploy again.
+      The pattern rejects a wildcard. This value is not a secret and it is not
+      the public measurement URL.
   # END DEMO ANALYTICS PARAMETERS
 
 Conditions:
@@ -89,6 +112,12 @@ Conditions:
   DeployAnalytics: !And
     - !Condition IsDemo
     - !Equals [!Ref AnalyticsDeployment, "enabled"]
+  DeployMeasureEdge: !And
+    - !Condition DeployAnalytics
+    - !Equals [!Ref MeasureEdge, "enabled"]
+  MeasureDistributionPinned: !And
+    - !Condition DeployMeasureEdge
+    - !Not [!Equals [!Ref MeasureDistributionArn, ""]]
   # END DEMO ANALYTICS CONDITIONS
 
 Globals:
@@ -1480,7 +1509,8 @@ Resources:
           TRAFFIC_STATS_TABLE_NAME: !Ref TrafficStatsTable
           # Writes stay off until the privacy notice and statistical-purpose review are approved.
           AGGREGATE_MEASUREMENT_ENABLED: "false"
-          GEOLITE2_COUNTRY_DB: ""
+          # Empty until the protected REST API exists. An empty value trusts no country.
+          MEASURE_TRUSTED_API_ID: ""
 
   AnalyticsMeasureFunctionPostMeasurePermission:
     Type: AWS::Lambda::Permission
@@ -2288,6 +2318,148 @@ Resources:
       SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${MarketingPublicHttpApi}/$default/GET/u/*
   # END DEMO MARKETING RESOURCES
 
+  # BEGIN DEMO MEASURE EDGE
+  # Outside the regions copied into the production platform template.
+  # Production contact rendering removes this region. It is not created unless MeasureEdge is enabled.
+  # The distribution does not reference this API policy, and the policy does not reference the distribution.
+  # MeasureDistributionArn is an input, so the two resources do not form a cycle.
+  # An empty ARN denies every caller. The second deploy sets the exact distribution ARN.
+  # There is no shared secret. The demo execution role denies Secrets Manager writes,
+  # and that deny is left unchanged. The origin header value is not a credential.
+  # Replacing this API requires setting MEASURE_TRUSTED_API_ID to the new API id in the same change.
+  # After this REST API exists, replace both DemoMeasureRestApi resources
+  # arn:aws:apigateway:eu-west-2::/restapis and arn:aws:apigateway:eu-west-2::/restapis/*
+  # with arn:aws:apigateway:eu-west-2::/restapis/<api-id> and
+  # arn:aws:apigateway:eu-west-2::/restapis/<api-id>/*. Do not add apigateway:DELETE.
+  MeasureRestApi:
+    Type: AWS::ApiGateway::RestApi
+    Condition: DeployMeasureEdge
+    Properties:
+      Name: occasionfun-co-uk-demo-analytics-measure-edge
+      Description: Protected POST /analytics/measure origin. Collect and admin stay on their HTTP APIs.
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+      Policy: !If
+        - MeasureDistributionPinned
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal: "*"
+              Action: execute-api:Invoke
+              Resource: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${MeasureRestApi}/measure/POST/analytics/measure
+              Condition:
+                ArnEquals:
+                  aws:SourceArn: !Ref MeasureDistributionArn
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Deny
+              Principal: "*"
+              Action: execute-api:Invoke
+              Resource: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${MeasureRestApi}/*/POST/analytics/measure
+
+  MeasureEdgeAnalyticsResource:
+    Type: AWS::ApiGateway::Resource
+    Condition: DeployMeasureEdge
+    Properties:
+      RestApiId: !Ref MeasureRestApi
+      ParentId: !GetAtt MeasureRestApi.RootResourceId
+      PathPart: analytics
+
+  MeasureEdgeMeasureResource:
+    Type: AWS::ApiGateway::Resource
+    Condition: DeployMeasureEdge
+    Properties:
+      RestApiId: !Ref MeasureRestApi
+      ParentId: !Ref MeasureEdgeAnalyticsResource
+      PathPart: measure
+
+  MeasureEdgeMethod:
+    Type: AWS::ApiGateway::Method
+    Condition: DeployMeasureEdge
+    Properties:
+      RestApiId: !Ref MeasureRestApi
+      ResourceId: !Ref MeasureEdgeMeasureResource
+      HttpMethod: POST
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AnalyticsMeasureFunction.Arn}/invocations
+
+  MeasureEdgeDeployment:
+    Type: AWS::ApiGateway::Deployment
+    Condition: DeployMeasureEdge
+    DependsOn: MeasureEdgeMethod
+    Properties:
+      RestApiId: !Ref MeasureRestApi
+      StageName: measure
+
+  MeasureEdgeInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: DeployMeasureEdge
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AnalyticsMeasureFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${MeasureRestApi}/*/POST/analytics/measure
+
+  MeasureOriginRequestPolicy:
+    Type: AWS::CloudFront::OriginRequestPolicy
+    Condition: DeployMeasureEdge
+    Properties:
+      OriginRequestPolicyConfig:
+        Name: occasionfun-demo-measure-viewer-country
+        Comment: CloudFront sets CloudFront-Viewer-Country and replaces a viewer-supplied value.
+        CookiesConfig:
+          CookieBehavior: none
+        HeadersConfig:
+          HeaderBehavior: allViewerAndWhitelistCloudFront
+          Headers:
+            - CloudFront-Viewer-Country
+        QueryStringsConfig:
+          QueryStringBehavior: none
+
+  MeasureDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: DeployMeasureEdge
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Forwards POST /analytics/measure to the protected measurement API. Responses are not cached.
+        HttpVersion: http2
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: measure-rest-api
+            DomainName: !Sub ${MeasureRestApi}.execute-api.${AWS::Region}.amazonaws.com
+            OriginPath: /measure
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+            OriginCustomHeaders:
+              - HeaderName: X-OccasionFun-Origin-Verify
+                HeaderValue: cloudfront-origin
+        DefaultCacheBehavior:
+          TargetOriginId: measure-rest-api
+          ViewerProtocolPolicy: https-only
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+            - PUT
+            - PATCH
+            - POST
+            - DELETE
+          CachedMethods:
+            - GET
+            - HEAD
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: !Ref MeasureOriginRequestPolicy
+          Compress: false
+      Tags:
+        - Key: occasionfun:measure-edge
+          Value: demo
+  # END DEMO MEASURE EDGE
+
 Outputs:
   ContactEndpoint:
     Description: Set as NEXT_PUBLIC_CONTACT_ENDPOINT, then rebuild the static site.
@@ -2319,3 +2491,9 @@ Outputs:
     Description: Demo ingestion URL. The browser collector is not wired to this output.
     Value: !Sub https://${AnalyticsHttpApi}.execute-api.${AWS::Region}.amazonaws.com/analytics/collect
   # END DEMO ANALYTICS OUTPUTS
+  # BEGIN DEMO MEASURE EDGE OUTPUTS
+  MeasureDistributionId:
+    Condition: DeployMeasureEdge
+    Description: Distribution id from the first edge deploy. Use it as the exact MeasureDistributionArn on the second deploy. This is not a measurement URL.
+    Value: !Ref MeasureDistribution
+  # END DEMO MEASURE EDGE OUTPUTS

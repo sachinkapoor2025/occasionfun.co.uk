@@ -65,6 +65,13 @@ export default function CookiesPage() {
               measurement, is not currently written, and contains no identifier.
             </p>
             <p className="mt-3">
+              Proposed wording for review. This collection is not enabled.
+              A later approved aggregate count could record the country
+              supplied by the content network for a consented page view,
+              without an IP address or a visitor reference. That wording is
+              not in effect.
+            </p>
+            <p className="mt-3">
               Choosing essential only stops further collection and removes the
               analytics references from this browser. Records already stored are
               kept for up to 90 days and then expire. This notice is still a

@@ -1,13 +1,14 @@
 /**
- * Demo aggregate measurement. Disabled unless AGGREGATE_MEASUREMENT_ENABLED
+ * Aggregate measurement. Disabled unless AGGREGATE_MEASUREMENT_ENABLED
  * is the string "true". The body is checked by the shared measurement
  * contract, which discards any analytics grant after checking it. A browser
- * country is rejected. Country is derived from the request address and is
- * not returned, stored as an address, or written to the log.
+ * country or address is rejected. Country comes only from a verified
+ * CloudFront viewer-country header on the protected API id. A direct
+ * call cannot change that id. The country is not returned or logged.
  */
 
 import { acceptAggregateMeasurement } from "@/lib/analytics/aggregate";
-import { countryFromIp, openCountryReader, type CountryLookup } from "./country";
+import { trustedViewerCountry } from "./country";
 import { documentTrafficUpdates, storeAggregateMeasurement, type TrafficUpdate } from "./traffic-stats";
 
 export const MAX_MEASURE_BODY_BYTES = 8192;
@@ -19,8 +20,9 @@ export type MeasureEvent = {
   isBase64Encoded?: boolean;
   headers?: Record<string, string | undefined>;
   requestContext?: {
+    apiId?: string;
     requestId?: string;
-    http?: { method?: string; sourceIp?: string };
+    http?: { method?: string };
   };
 };
 
@@ -38,9 +40,9 @@ export type MeasureLog = {
 export type MeasureDependencies = {
   tableName: string;
   enabled: boolean;
+  trustedApiId: string;
   now: () => Date;
   dynamo: TrafficUpdate;
-  countryFor: (ip: string | undefined) => string | undefined;
   log: (entry: MeasureLog) => void;
 };
 
@@ -90,9 +92,8 @@ export async function handleMeasure(event: MeasureEvent, dependencies: MeasureDe
     return json(400, { code: "rejected", retry: false, reason: "invalid_body" });
   }
 
-  const sourceIp = event.requestContext?.http?.sourceIp;
   const accepted = acceptAggregateMeasurement(body, {
-    country: dependencies.countryFor(typeof sourceIp === "string" ? sourceIp : undefined),
+    country: trustedViewerCountry(event.headers, event.requestContext?.apiId, dependencies.trustedApiId),
     now: dependencies.now(),
   });
   if (!accepted.ok) {
@@ -113,24 +114,16 @@ export async function handleMeasure(event: MeasureEvent, dependencies: MeasureDe
   }
 }
 
-let readerPromise: Promise<CountryLookup | null> | undefined;
-
 export async function handler(event: MeasureEvent): Promise<MeasureResponse> {
   const enabled = process.env.AGGREGATE_MEASUREMENT_ENABLED === "true";
-  const reader = enabled ? await sharedCountryReader(process.env.GEOLITE2_COUNTRY_DB) : null;
   return handleMeasure(event, {
     tableName: process.env.TRAFFIC_STATS_TABLE_NAME ?? "",
     enabled,
+    trustedApiId: process.env.MEASURE_TRUSTED_API_ID ?? "",
     now: () => new Date(),
     dynamo: documentTrafficUpdates(),
-    countryFor: (ip) => countryFromIp(ip, reader),
     log: (entry) => {
       console.log(JSON.stringify(entry));
     },
   });
-}
-
-function sharedCountryReader(databasePath: string | undefined): Promise<CountryLookup | null> {
-  readerPromise ??= openCountryReader(databasePath);
-  return readerPromise;
 }

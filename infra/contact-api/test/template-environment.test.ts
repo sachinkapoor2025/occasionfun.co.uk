@@ -93,6 +93,7 @@ describe("contact API environments", () => {
       "AnalyticsActivityFunctionGetPageViewsPermission",
       "AnalyticsIngestFunctionPostCollectPermission",
       "AnalyticsMeasureFunctionPostMeasurePermission",
+      "MeasureEdgeInvokePermission",
       "MarketingSettingsGetPermission",
       "MarketingSettingsPostPermission",
       "MarketingConnectionTestPermission",
