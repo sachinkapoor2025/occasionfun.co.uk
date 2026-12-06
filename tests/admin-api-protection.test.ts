@@ -20,7 +20,11 @@ export function unprotectedRoutes(source: string): string[] {
   if (!/^ {8}security:\n {10}- AdminAccessTokenAuthorizer: \[\]$/m.test(source)) {
     problems.push("default authoriser is not AdminAccessTokenAuthorizer");
   }
-  if (/Authorizer:\s*NONE/.test(source) || /AuthorizationType:\s*NONE/.test(source)) {
+  const outsideMeasureEdge = source.replace(
+    /  # BEGIN DEMO MEASURE EDGE\n[\s\S]*?  # END DEMO MEASURE EDGE\n/,
+    "",
+  );
+  if (/Authorizer:\s*NONE/.test(outsideMeasureEdge) || /AuthorizationType:\s*NONE/.test(outsideMeasureEdge)) {
     problems.push("a route sets the authoriser to NONE");
   }
 
@@ -165,7 +169,8 @@ describe("admin API default protection", () => {
           permission.name !== "MarketingSchedulePermission" &&
           permission.name !== "MarketingPublicUnsubscribePermission" &&
           permission.name !== "ChatIdleFunctionInvokePermission" &&
-          permission.name !== "ChatDispatchFunctionInvokePermission",
+          permission.name !== "ChatDispatchFunctionInvokePermission" &&
+          permission.name !== "MeasureEdgeInvokePermission",
       ),
     ).toEqual([]);
     const idleInvoke = permissions.find((permission) => permission.name === "ChatIdleFunctionInvokePermission");
@@ -262,6 +267,15 @@ describe("admin API default protection", () => {
     expect(body).not.toContain("POST/analytics/collect");
     expect(body).not.toContain("AnalyticsIngestFunction");
     expect(body).not.toContain("/*/");
+    const edge = invokePermissions(template).filter(
+      (permission) => permission.name === "MeasureEdgeInvokePermission",
+    );
+    expect(edge).toHaveLength(1);
+    expect(edge[0].body).toContain("Condition: DeployMeasureEdge");
+    expect(edge[0].body).toContain("FunctionName: !Ref AnalyticsMeasureFunction");
+    expect(edge[0].body).toContain("${MeasureRestApi}/*/POST/analytics/measure");
+    expect(edge[0].body).not.toContain("${AdminHttpApi}");
+    expect(edge[0].body).not.toContain("${AnalyticsHttpApi}");
   });
 
   it("allows only GET /analytics/summary on the admin API to invoke the report Lambda", () => {
