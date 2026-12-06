@@ -77,6 +77,17 @@
           "aws:RequestedRegion": "eu-west-2"
         }
       }
+    },
+    {
+      "Sid": "DemoMeasureRestApiPolicy",
+      "Effect": "Allow",
+      "Action": "apigateway:UpdateRestApiPolicy",
+      "Resource": "arn:aws:apigateway:eu-west-2::/restapis",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "eu-west-2"
+        }
+      }
     }
   ]
 }

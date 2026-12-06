@@ -35,6 +35,7 @@ describe("demo measurement edge policy", () => {
       "CreateDemoMeasureOriginRequestPolicy",
       "ManageDemoMeasureOriginRequestPolicy",
       "DemoMeasureRestApi",
+      "DemoMeasureRestApiPolicy",
     ]);
     expect(edge.Statement[0]).toMatchObject({
       Action: "cloudfront:CreateDistribution",
@@ -85,6 +86,9 @@ describe("demo measurement edge policy", () => {
       "arn:aws:apigateway:eu-west-2::/restapis",
       "arn:aws:apigateway:eu-west-2::/restapis/*",
     ]);
+    const policy = edge.Statement.find((entry) => entry.Sid === "DemoMeasureRestApiPolicy");
+    expect(policy?.Action).toBe("apigateway:UpdateRestApiPolicy");
+    expect(policy?.Resource).toBe("arn:aws:apigateway:eu-west-2::/restapis");
     const text = JSON.stringify(edge);
     expect(text).not.toContain("apigateway:DELETE");
     expect(text).not.toContain("secretsmanager:");
