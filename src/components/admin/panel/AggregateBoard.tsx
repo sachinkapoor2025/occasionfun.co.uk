@@ -141,7 +141,7 @@ export function AggregateBoard({
         <div>
           <h2 className="font-display text-2xl text-navy-900">Aggregate Analytics</h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-            Page views by country for the selected London dates. These counts are not individual visitors.
+            Unique tab sessions by country for each Europe/London day. Each tab counts once for a country on that day.
           </p>
         </div>
         <div className="w-full space-y-3 xl:max-w-xl">
@@ -284,7 +284,11 @@ function ReportView({
         </section>
       ) : null}
       {stored || measurementEnabled ? (
-        <Metric label="Page views" value={report.pageViews} detail="Recorded page views in this London date range." />
+        <Metric
+          label="Unique tab sessions"
+          value={report.pageViews}
+          detail="Unique tab sessions in this London date range. Each tab counts once for a country on a London day."
+        />
       ) : null}
       {!stored && measurementEnabled ? (
         <p className="rounded-lg border border-dashed border-slate-200 bg-surface px-4 py-5 text-sm leading-6 text-slate-600">
@@ -298,7 +302,8 @@ function ReportView({
       ) : null}
       {unknown ? (
         <p className="text-sm leading-6 text-slate-600">
-          Unknown is not a country. It counts {unknown.pageViews} page {unknown.pageViews === 1 ? "view" : "views"} whose country could not be determined.
+          Unknown is kept apart from verified country totals. It counts {unknown.pageViews} unique tab{" "}
+          {unknown.pageViews === 1 ? "session" : "sessions"} whose country could not be verified.
         </p>
       ) : null}
       {tableCount > 0 ? (
@@ -319,14 +324,14 @@ function ReportView({
       ) : null}
       <DataTable
         title="Countries"
-        columns={["Country", "Country code", "Page views", "Percentage"]}
+        columns={["Country", "Country code", "Unique tab sessions", "Percentage"]}
         rows={countryRows}
         pageSize={pageSize}
         resetKey={`${report.period.start}:${report.period.end}:${pageSize}`}
       />
       <DataTable
         title="Daily traffic"
-        columns={["London date", "Page views", "Retention"]}
+        columns={["London date", "Unique tab sessions", "Retention"]}
         rows={dailyRows}
         pageSize={pageSize}
         resetKey={`${report.period.start}:${report.period.end}:${pageSize}:daily`}

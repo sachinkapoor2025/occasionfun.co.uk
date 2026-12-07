@@ -12,6 +12,7 @@ import {
 } from "../src/lib/analytics/collector";
 import {
   AGGREGATE_LANDING_FLAG_KEY,
+  MEASURE_DEDUP_KEY,
   createMeasureClient,
   postMeasure,
   type MeasureClient,
@@ -80,6 +81,12 @@ function body(raw: string): Record<string, unknown> {
   return JSON.parse(raw) as Record<string, unknown>;
 }
 
+function withoutMark(value: Record<string, unknown>): Record<string, unknown> {
+  const { dedupKey, ...rest } = value;
+  expect(dedupKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  return rest;
+}
+
 function sent(pagePath: string, landing: boolean): Record<string, unknown> {
   return {
     pagePath,
@@ -114,7 +121,7 @@ describe("aggregate measure client", () => {
     expect(urls).toEqual([ENDPOINT]);
     expect(calls).toHaveLength(1);
     const parsed = body(calls[0]);
-    expect(parsed).toEqual(sent("/contact", true));
+    expect(withoutMark(parsed)).toEqual(sent("/contact", true));
     expect(calls[0]).not.toMatch(/visitor|session|eventId|utm|referrer|userAgent|country|\bip\b/i);
     const accepted = acceptAggregateMeasurement(parsed, {
       country: "GB",
@@ -150,7 +157,7 @@ describe("aggregate measure client", () => {
 
     setPath("/privacy");
     expect(await client.record()).toBe("sent");
-    expect(body(calls[0])).toEqual(sent("/privacy", true));
+    expect(withoutMark(body(calls[0]))).toEqual(sent("/privacy", true));
   });
 
   it("marks the first eligible page as a landing and later pages as not", async () => {
@@ -162,11 +169,12 @@ describe("aggregate measure client", () => {
     await client.record();
     setPath("/cookies/");
     await client.record();
-    expect(calls.map((raw) => body(raw))).toEqual([
+    expect(calls.map((raw) => withoutMark(body(raw)))).toEqual([
       sent("/", true),
       sent("/our-work/usarakhi", false),
       sent("/cookies", false),
     ]);
+    expect(new Set(calls.map((raw) => body(raw).dedupKey)).size).toBe(1);
     expect(sessionStorage.getItem(AGGREGATE_LANDING_FLAG_KEY)).toBe("1");
     expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBeNull();
   });
@@ -242,9 +250,10 @@ describe("aggregate measure client", () => {
   it("stores no visitor, session, or other identifier", async () => {
     const { client, calls } = clientFor({ pathname: "/terms" });
     await client.record();
-    expect(Object.keys(body(calls[0])).sort()).toEqual(["consent", "landing", "pagePath"]);
-    expect([...Array(sessionStorage.length)].map((_, index) => sessionStorage.key(index))).toEqual([
+    expect(Object.keys(body(calls[0])).sort()).toEqual(["consent", "dedupKey", "landing", "pagePath"]);
+    expect([...Array(sessionStorage.length)].map((_, index) => sessionStorage.key(index)).sort()).toEqual([
       AGGREGATE_LANDING_FLAG_KEY,
+      MEASURE_DEDUP_KEY,
     ]);
     expect(sessionStorage.getItem(AGGREGATE_LANDING_FLAG_KEY)).toBe("1");
     expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBeNull();
@@ -284,7 +293,8 @@ describe("aggregate measure client", () => {
     }) as ReturnType<typeof clientFor> & { setPath: (next: string) => void };
     await client.record();
     expect(measureCalls).toHaveLength(1);
-    expect(body(measureCalls[0])).toEqual(sent("/cookies", true));
+    expect(withoutMark(body(measureCalls[0]))).toEqual(sent("/cookies", true));
+    expect(body(measureCalls[0]).dedupKey).not.toBe(sessionId);
     expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBe(visitorId);
     expect(sessionStorage.getItem(ANALYTICS_SESSION_ID_KEY)).toBe(sessionId);
     expect(collectCalls).toHaveLength(1);
@@ -299,6 +309,7 @@ describe("aggregate measure client", () => {
     expect(await client.record()).toBe("blocked");
     expect(measureCalls).toHaveLength(1);
     expect(sessionStorage.getItem(AGGREGATE_LANDING_FLAG_KEY)).toBeNull();
+    expect(sessionStorage.getItem(MEASURE_DEDUP_KEY)).toBeNull();
     expect(collectCalls).toHaveLength(1);
   });
 
@@ -359,13 +370,14 @@ describe("aggregate measure component", () => {
     await waitFor(() => expect(calls).toHaveLength(1));
     await Promise.resolve();
     expect(calls).toHaveLength(1);
-    expect(body(calls[0])).toEqual(sent("/", true));
+    expect(withoutMark(body(calls[0]))).toEqual(sent("/", true));
 
     window.history.replaceState({}, "", "/contact/");
     nav.pathname = "/contact";
     view.rerender(createElement(StrictMode, null, createElement(AggregateMeasure, { client })));
     await waitFor(() => expect(calls).toHaveLength(2));
-    expect(body(calls[1])).toEqual(sent("/contact", false));
+    expect(withoutMark(body(calls[1]))).toEqual(sent("/contact", false));
+    expect(body(calls[0]).dedupKey).toBe(body(calls[1]).dedupKey);
 
     view.rerender(createElement(StrictMode, null, createElement(AggregateMeasure, { client })));
     await Promise.resolve();

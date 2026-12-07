@@ -103,6 +103,7 @@ export async function handleMeasure(event: MeasureEvent, dependencies: MeasureDe
 
   try {
     const stored = await storeAggregateMeasurement(dependencies.tableName, accepted.measurement, dependencies.dynamo);
+    if (stored === "duplicate") return json(202, { code: "accepted", retry: false });
     if (stored !== "stored") {
       dependencies.log({ code: "measure_failed", requestId: requestId(event) });
       return json(503, { code: "unavailable", retry: false });

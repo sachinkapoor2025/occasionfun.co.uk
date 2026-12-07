@@ -30,7 +30,7 @@ export const adminSections: readonly AdminSection[] = [
   {
     id: "aggregate",
     label: "Aggregate Analytics",
-    summary: "Page views by country. These counts are not individual visitors.",
+    summary: "Unique tab sessions by country for each Europe/London day.",
   },
   {
     id: "enquiries",

@@ -5,7 +5,12 @@ import { describe, expect, it } from "vitest";
 import { acceptAggregateMeasurement } from "@/lib/analytics/aggregate";
 import { trustedViewerCountry } from "../src/country";
 import { handleMeasure, type MeasureDependencies, type MeasureEvent, type MeasureLog } from "../src/measure";
-import { COUNTER_UPDATE_EXPRESSION, type CounterUpdate, type TrafficUpdate } from "../src/traffic-stats";
+import {
+  COUNTER_UPDATE_EXPRESSION,
+  type CounterUpdate,
+  type SessionCommit,
+  type TrafficUpdate,
+} from "../src/traffic-stats";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NOW = new Date("2026-11-24T12:00:00.000Z");
@@ -18,15 +23,34 @@ const CONSENT = {
   categories: { essential: true, analytics: true },
   updatedAt: "2026-11-24T11:00:00.000Z",
 };
+const DEDUP = "00000000-0000-4000-8000-000000000001";
+const DEDUP_OTHER = "00000000-0000-4000-8000-000000000002";
 const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 UniqueAgentToken";
 const REFERER = "https://www.google.co.uk/search?q=UniqueQueryToken&utm_source=google";
 
-function memoryUpdates(): TrafficUpdate & { calls: CounterUpdate[] } {
+function memoryUpdates(): TrafficUpdate & { calls: CounterUpdate[]; guards: string[] } {
   const calls: CounterUpdate[] = [];
+  const guards: string[] = [];
+  const seen = new Set<string>();
+  let queue = Promise.resolve();
   return {
     calls,
-    async update(input) {
-      calls.push(input);
+    guards,
+    async commit(input: SessionCommit) {
+      const run = async () => {
+        const id = `${input.guard.statDay}\0${input.guard.statKey}`;
+        if (seen.has(id)) return "duplicate" as const;
+        seen.add(id);
+        guards.push(input.guard.statKey);
+        calls.push(input.counter);
+        return "stored" as const;
+      };
+      const result = queue.then(run, run);
+      queue = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
     },
   };
 }
@@ -39,7 +63,7 @@ function event(
 ): MeasureEvent {
   const payload =
     includeConsent && body && typeof body === "object" && !Array.isArray(body)
-      ? { ...body, consent: CONSENT }
+      ? { dedupKey: DEDUP, ...body, consent: CONSENT }
       : body;
   const headers: Record<string, string> = {
     referer: REFERER,
@@ -63,9 +87,10 @@ function event(
 function dependencies(overrides: {
   enabled?: boolean;
   trustedApiId?: string;
-  dynamo?: TrafficUpdate & { calls: CounterUpdate[] };
+  dynamo?: TrafficUpdate & { calls: CounterUpdate[]; guards: string[] };
+  now?: () => Date;
 } = {}): MeasureDependencies & {
-  dynamo: TrafficUpdate & { calls: CounterUpdate[] };
+  dynamo: TrafficUpdate & { calls: CounterUpdate[]; guards: string[] };
   logs: MeasureLog[];
 } {
   const logs: MeasureLog[] = [];
@@ -73,7 +98,7 @@ function dependencies(overrides: {
     tableName: "occasionfun-co-uk-demo-traffic-stats",
     enabled: overrides.enabled ?? true,
     trustedApiId: overrides.trustedApiId ?? TRUSTED_API,
-    now: () => NOW,
+    now: overrides.now ?? (() => NOW),
     dynamo: overrides.dynamo ?? memoryUpdates(),
     log(entry) {
       logs.push(entry);
@@ -153,28 +178,99 @@ describe("aggregate measurement handler", () => {
     expect(JSON.stringify(deps.dynamo.calls)).not.toContain(SOURCE_IP);
   });
 
-  it("adds one to the same country counter for repeated page views", async () => {
+  it("counts one consenting session once when the same tab is refreshed", async () => {
     const deps = dependencies();
-    await handleMeasure(event({ pagePath: "/", landing: true }, {}, true, { country: "FR" }), deps);
-    await handleMeasure(event({ pagePath: "/about", landing: false }, {}, true, { country: "fr" }), deps);
+    const first = await handleMeasure(event({ pagePath: "/", landing: true }, {}, true, { country: "FR" }), deps);
+    const second = await handleMeasure(event({ pagePath: "/about", landing: false }, {}, true, { country: "fr" }), deps);
     const expected = acceptAggregateMeasurement(
-      { pagePath: "/", landing: true, consent: CONSENT },
+      { pagePath: "/", landing: true, dedupKey: DEDUP, consent: CONSENT },
       { country: "FR", now: NOW },
     );
+    expect(first.statusCode).toBe(202);
+    expect(second.statusCode).toBe(202);
+    expect(parsed(second)).toEqual({ code: "accepted", retry: false });
     expect(expected.ok).toBe(true);
     if (!expected.ok) return;
-    expect(deps.dynamo.calls).toHaveLength(2);
-    for (const call of deps.dynamo.calls) {
-      expect(call.Key).toEqual({ statDay: expected.measurement.statDay, statKey: "cc#FR" });
-      expect(call.UpdateExpression).toBe(COUNTER_UPDATE_EXPRESSION);
-      expect(call.UpdateExpression.startsWith("ADD #count :one")).toBe(true);
-      expect(call.ExpressionAttributeValues[":one"]).toBe(1);
-      expect(call.ExpressionAttributeValues[":metric"]).toBe("page_view");
-      expect(call.ExpressionAttributeValues[":country"]).toBe("FR");
-      expect(call.ExpressionAttributeValues[":expiresAt"]).toBe(expected.measurement.expiresAt);
-      expect(JSON.stringify(call)).not.toContain(USER_AGENT);
-      expect(JSON.stringify(call)).not.toContain(SOURCE_IP);
-    }
+    expect(deps.dynamo.calls).toHaveLength(1);
+    expect(deps.dynamo.guards).toEqual([expected.measurement.guardKey]);
+    const call = deps.dynamo.calls[0];
+    expect(call?.Key).toEqual({ statDay: expected.measurement.statDay, statKey: "cc#FR" });
+    expect(call?.UpdateExpression).toBe(COUNTER_UPDATE_EXPRESSION);
+    expect(call?.ExpressionAttributeValues[":one"]).toBe(1);
+    expect(call?.ExpressionAttributeValues[":country"]).toBe("FR");
+    expect(JSON.stringify(deps.dynamo)).not.toContain(DEDUP);
+    expect(JSON.stringify(deps.dynamo)).not.toContain(USER_AGENT);
+    expect(JSON.stringify(deps.dynamo)).not.toContain(SOURCE_IP);
+  });
+
+  it("lets only one of two concurrent requests increment the counter", async () => {
+    const deps = dependencies();
+    const [first, second] = await Promise.all([
+      handleMeasure(event({ pagePath: "/", landing: true }, {}, true, { country: "FR" }), deps),
+      handleMeasure(event({ pagePath: "/", landing: true }, {}, true, { country: "FR" }), deps),
+    ]);
+    expect([first.statusCode, second.statusCode]).toEqual([202, 202]);
+    expect(deps.dynamo.calls).toHaveLength(1);
+    expect(deps.dynamo.guards).toHaveLength(1);
+  });
+
+  it("counts a different browser tab, country, and London day separately", async () => {
+    const shared = memoryUpdates();
+    const winter = dependencies({
+      dynamo: shared,
+      now: () => new Date("2026-11-24T23:30:00.000Z"),
+    });
+    const nextDay = dependencies({
+      dynamo: shared,
+      now: () => new Date("2026-11-25T00:30:00.000Z"),
+    });
+    await handleMeasure(event({ pagePath: "/", landing: true }, {}, true, { country: "FR" }), winter);
+    await handleMeasure(
+      event({ pagePath: "/", landing: true, dedupKey: DEDUP_OTHER }, {}, true, { country: "FR" }),
+      winter,
+    );
+    await handleMeasure(event({ pagePath: "/", landing: false }, {}, true, { country: "DE" }), winter);
+    await handleMeasure(event({ pagePath: "/", landing: false }, {}, true, { country: "FR" }), nextDay);
+    expect(shared.calls).toHaveLength(4);
+    expect(shared.guards[0]).toBe(shared.guards[3]);
+    expect(shared.guards[0]).not.toBe(shared.guards[1]);
+    expect(new Set(shared.calls.map((call) => `${call.Key.statDay}\0${call.Key.statKey}`)).size).toBe(3);
+    expect(shared.calls.map((call) => call.ExpressionAttributeValues[":country"])).toEqual(["FR", "FR", "DE", "FR"]);
+    expect(shared.calls.map((call) => call.Key.statDay)).toEqual([
+      "2026-11-24",
+      "2026-11-24",
+      "2026-11-24",
+      "2026-11-25",
+    ]);
+    expect(shared.guards.filter((key) => key.startsWith("sg#ZZ#"))).toHaveLength(0);
+    expect(shared.guards.some((key) => key.startsWith("sg#FR#"))).toBe(true);
+    expect(shared.guards.some((key) => key.startsWith("sg#DE#"))).toBe(true);
+  });
+
+  it("keeps an untrusted country in the unknown bucket and apart from a verified country", async () => {
+    const deps = dependencies();
+    await handleMeasure(event({ pagePath: "/", landing: false }), deps);
+    await handleMeasure(event({ pagePath: "/", landing: false }, {}, true, { country: "FR" }), deps);
+    expect(deps.dynamo.calls.map((call) => call.ExpressionAttributeValues[":country"])).toEqual(["ZZ", "FR"]);
+    expect(deps.dynamo.guards[0]).toMatch(/^sg#ZZ#[a-f0-9]{64}$/);
+    expect(deps.dynamo.guards[1]).toMatch(/^sg#FR#[a-f0-9]{64}$/);
+    expect(deps.dynamo.guards[0]).not.toBe(deps.dynamo.guards[1]);
+  });
+
+  it("rejects a missing or invalid dedup key without writing", async () => {
+    const deps = dependencies();
+    const missing = await handleMeasure(
+      event({ pagePath: "/", landing: true, dedupKey: undefined }, {}, true, { country: "GB" }),
+      deps,
+    );
+    const email = await handleMeasure(
+      event({ pagePath: "/", landing: true, dedupKey: "person@example.com" }, {}, true, { country: "GB" }),
+      deps,
+    );
+    expect(parsed(missing)).toEqual({ code: "rejected", retry: false, reason: "invalid_dedup" });
+    expect(parsed(email)).toEqual({ code: "rejected", retry: false, reason: "invalid_dedup" });
+    expect(deps.dynamo.calls).toHaveLength(0);
+    expect(JSON.stringify(deps.logs)).not.toContain("person@example.com");
   });
 
   it("does not store a source address when a verified country is present", async () => {
@@ -206,7 +302,8 @@ describe("aggregate measurement handler", () => {
       enabled: false,
       dynamo: {
         calls,
-        async update() {
+        guards: [],
+        async commit() {
           throw new Error("dynamo must not be called");
         },
       },
@@ -223,8 +320,9 @@ describe("aggregate measurement handler", () => {
     const deps = dependencies({
       dynamo: {
         calls,
-        async update(input) {
-          calls.push(input);
+        guards: [],
+        async commit(input) {
+          calls.push(input.counter);
           throw new Error(`denied for ${SOURCE_IP} ${USER_AGENT}`);
         },
       },
@@ -249,13 +347,15 @@ describe("aggregate measurement handler", () => {
       deps,
     );
     const direct = await handleMeasure(
-      event({ pagePath: "/", landing: false }, {}, true, { country: "FR", apiId: PUBLIC_API }),
+      event({ pagePath: "/", landing: false, dedupKey: DEDUP_OTHER }, {}, true, { country: "FR", apiId: PUBLIC_API }),
       deps,
     );
     expect([missing.statusCode, invalid.statusCode, direct.statusCode]).toEqual([202, 202, 202]);
-    expect(deps.dynamo.calls.map((call) => call.ExpressionAttributeValues[":country"])).toEqual(["ZZ", "ZZ", "ZZ"]);
+    expect(deps.dynamo.calls.map((call) => call.ExpressionAttributeValues[":country"])).toEqual(["ZZ", "ZZ"]);
+    expect(deps.dynamo.guards.every((key) => key.startsWith("sg#ZZ#"))).toBe(true);
     expect(JSON.stringify(deps.dynamo.calls)).not.toContain(SOURCE_IP);
     expect(JSON.stringify(deps.dynamo.calls)).not.toContain("FR");
+    expect(JSON.stringify(deps.dynamo.guards)).not.toContain("sg#FR#");
   });
 
   it("stores ZZ when the protected API id is not configured", async () => {
@@ -305,6 +405,14 @@ describe("measurement source boundaries", () => {
     expect(storage).not.toContain("Scan");
     expect(storage).not.toContain("sourceIp");
     expect(storage).toContain("ADD #count :one");
+    expect(storage).toContain("TransactWriteCommand");
+    expect(storage).toContain("attribute_not_exists(#statKey)");
+    expect(storage).toContain("SESSION_GUARD_METRIC");
+    expect(storage).not.toContain("dedupKey");
+    const aggregate = readFileSync(path.resolve(packageRoot, "../../src/lib/analytics/aggregate.ts"), "utf8");
+    expect(aggregate).toContain('SESSION_GUARD_METRIC = "session_guard"');
+    const query = readFileSync(path.join(packageRoot, "src/counter-query.ts"), "utf8");
+    expect(query).toContain("begins_with(#statKey, :prefix)");
     expect(country).toContain("cloudfront-viewer-country");
     expect(country).toContain("isAssignedCountryCode");
     expect(country).not.toContain("maxmind");

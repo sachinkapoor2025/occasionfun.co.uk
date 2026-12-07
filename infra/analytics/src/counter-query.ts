@@ -7,7 +7,7 @@
 
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, QueryCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
-import { countryCounterKey } from "@/lib/analytics/aggregate";
+import { COUNTRY_COUNTER_PREFIX, countryCounterKey } from "@/lib/analytics/aggregate";
 import type { AggregateCounterRow } from "@/lib/analytics/aggregate-report";
 
 export const MAX_PAGES_PER_DAY = 50;
@@ -82,9 +82,9 @@ export function documentCounterQuery(
     async queryDay(statDay, exclusiveStartKey) {
       const input: QueryCommandInput = {
         TableName: tableName,
-        KeyConditionExpression: "#statDay = :statDay",
-        ExpressionAttributeNames: { "#statDay": "statDay" },
-        ExpressionAttributeValues: { ":statDay": statDay },
+        KeyConditionExpression: "#statDay = :statDay AND begins_with(#statKey, :prefix)",
+        ExpressionAttributeNames: { "#statDay": "statDay", "#statKey": "statKey" },
+        ExpressionAttributeValues: { ":statDay": statDay, ":prefix": `${COUNTRY_COUNTER_PREFIX}#` },
         ExclusiveStartKey: exclusiveStartKey as QueryCommandInput["ExclusiveStartKey"],
       };
       const result = await client.send(new QueryCommand(input));

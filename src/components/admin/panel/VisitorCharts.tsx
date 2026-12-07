@@ -517,7 +517,8 @@ function CountryPanel({
       )}
       {model && model.identified.length > 0 && (model.unknown.visits > 0 || model.unknown.pageViews > 0) ? (
         <p className="mt-3 text-sm leading-6 text-slate-600">
-          Unknown country traffic is separate: {model.unknown.pageViews} page views
+          Unknown country traffic is separate: {model.unknown.pageViews} unique tab{" "}
+          {model.unknown.pageViews === 1 ? "session" : "sessions"}
           {model.unknown.visits > 0 ? ` and ${model.unknown.visits} visits` : ""}. It is not shown as a country.
         </p>
       ) : null}
@@ -539,7 +540,7 @@ function CountryEmpty({ unknown }: { unknown: { visits: number; pageViews: numbe
       </p>
       {unknown.visits > 0 || unknown.pageViews > 0 ? (
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Unknown country: {unknown.visits} visits and {unknown.pageViews} page views. Those counters are not placed on the map.
+          Unknown country: {unknown.visits} visits and {unknown.pageViews} unique tab sessions. Those counters are not placed on the map.
         </p>
       ) : null}
     </div>
@@ -609,7 +610,7 @@ function CountryMap({
       </svg>
       <p className="mt-2 text-sm leading-6 text-slate-600">
         {hovered
-          ? `${hovered.name}: ${hovered.visits} visitors, ${hovered.pageViews} page views${hovered.share === null ? "" : `, ${hovered.share}%`}.`
+          ? `${hovered.name}: ${hovered.visits} visitors, ${hovered.pageViews} unique tab sessions${hovered.share === null ? "" : `, ${hovered.share}%`}.`
           : "Hover a country to see its name, visitors, and share."}
       </p>
     </div>
@@ -875,7 +876,7 @@ function countryReached(
   }
   return {
     value: String(codes.size),
-    detail: "Distinct stored country codes in the identifier-free counters. Unknown country is not counted as a country.",
+    detail: "Distinct stored country codes for unique tab sessions. Unknown country is kept apart from those codes.",
   };
 }
 

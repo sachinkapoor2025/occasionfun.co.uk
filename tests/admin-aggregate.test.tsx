@@ -64,7 +64,7 @@ describe("aggregate analytics board", () => {
     renderBoard();
     expect(screen.getByRole("radio", { name: "Last 7 days" })).toBeChecked();
     expect(await screen.findByText("Aggregate measurement is currently disabled.")).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Page views" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Unique tab sessions" })).toBeNull();
     expect(fetchAggregateSummary).toHaveBeenCalledTimes(1);
     expect(fetchAggregateSummary).toHaveBeenCalledWith("access-token", {
       start: "2026-11-18",
@@ -163,14 +163,14 @@ describe("aggregate analytics board", () => {
       }),
     });
     renderBoard();
-    const views = (await screen.findByRole("heading", { name: "Page views" })).closest("article");
+    const views = (await screen.findByRole("heading", { name: "Unique tab sessions" })).closest("article");
     expect(views).toHaveTextContent("4");
     expect(screen.getByText("United Kingdom")).toBeVisible();
     expect(screen.getByText("GB")).toBeVisible();
     expect(screen.getByText("100%")).toBeVisible();
     expect(screen.queryByText("ZZ")).toBeNull();
     expect(screen.queryByText("75%")).toBeNull();
-    expect(screen.getByText(/Unknown is not a country. It counts 1 page view/)).toBeVisible();
+    expect(screen.getByText(/Unknown is kept apart from verified country totals. It counts 1 unique tab session/)).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Landing visits" })).toBeNull();
     expect(screen.queryByText("No analytics data available for this period.")).toBeNull();
   });
@@ -179,7 +179,7 @@ describe("aggregate analytics board", () => {
     fetchAggregateSummary.mockResolvedValue({ status: "ok", report: emptyReport() });
     renderBoard(true);
     expect(await screen.findByText("No analytics data available for this period.")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Page views" }).closest("article")).toHaveTextContent("0");
+    expect(screen.getByRole("heading", { name: "Unique tab sessions" }).closest("article")).toHaveTextContent("0");
     expect(screen.queryByRole("heading", { name: "Daily traffic" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Countries" })).toBeNull();
     expect(screen.queryByText("GB")).toBeNull();
@@ -203,7 +203,7 @@ describe("aggregate analytics board", () => {
     renderBoard();
     expect(await screen.findByText("The aggregate report could not be loaded.")).toBeVisible();
     expect(screen.queryByText("No analytics data available for this period.")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Page views" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Unique tab sessions" })).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 

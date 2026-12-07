@@ -4,19 +4,24 @@
  * record. The page path is checked and then discarded. The landing flag
  * is checked and then discarded. The consent record is checked and then
  * discarded. The stored counter is the London date and country only.
+ * A browser tab sends an opaque dedup key. Only its hash is kept, and only
+ * long enough to ignore another count for that country on that London day.
  * No AWS calls and no browser storage.
  */
 
-import { analyticsConsentGranted, normalisePagePath } from "./event-core";
-import { londonDate, retentionInstant } from "./dates";
+import { createHash } from "node:crypto";
+import { analyticsConsentGranted, normaliseIdentifier, normalisePagePath } from "./event-core";
+import { addLondonDays, londonDate, londonMidnightUtc, retentionInstant } from "./dates";
 
 export const UNKNOWN_COUNTRY = "ZZ";
 export const AGGREGATE_METRICS = ["page_view"] as const;
 export const COUNTRY_COUNTER_PREFIX = "cc";
+export const SESSION_GUARD_PREFIX = "sg";
+export const SESSION_GUARD_METRIC = "session_guard";
 
 const COUNTRY_PATTERN = /^[A-Za-z]{2}$/;
 
-const ALLOWED_BODY_KEYS = new Set(["pagePath", "landing", "consent"]);
+const ALLOWED_BODY_KEYS = new Set(["pagePath", "landing", "consent", "dedupKey"]);
 
 const FORBIDDEN_KEYS = new Set([
   "visitorid",
@@ -56,7 +61,8 @@ export type AggregateRejectReason =
   | "invalid_path"
   | "invalid_landing"
   | "invalid_country"
-  | "invalid_consent";
+  | "invalid_consent"
+  | "invalid_dedup";
 
 export type AggregateServerContext = {
   country: unknown;
@@ -68,6 +74,8 @@ export type AggregateMeasurement = {
   statDay: string;
   expiresAt: number;
   counterKey: string;
+  guardKey: string;
+  guardExpiresAt: number;
 };
 
 export type AggregateAcceptance =
@@ -99,6 +107,30 @@ export function countryCounterKey(country: string): string {
   return `${COUNTRY_COUNTER_PREFIX}#${country}`;
 }
 
+/**
+ * One-way mark for a consenting browser tab. The raw value is not returned.
+ * SHA-256 cannot be reversed to a visitor, name, or address.
+ */
+export function hashDedupKey(dedupKey: string): string {
+  return createHash("sha256").update(dedupKey).digest("hex");
+}
+
+export function sessionGuardKey(country: string, dedupHash: string): string {
+  if (!/^[A-Z]{2}$/.test(country) || !/^[a-f0-9]{64}$/.test(dedupHash)) {
+    throw new Error("aggregate guard key part is not safe");
+  }
+  return `${SESSION_GUARD_PREFIX}#${country}#${dedupHash}`;
+}
+
+/**
+ * The guard is only needed for the London day named in the table key.
+ * It expires at the next London midnight. DynamoDB deletes it after that
+ * time; a later London day is a different table key.
+ */
+export function sessionGuardExpiry(statDay: string): number {
+  return Math.floor(londonMidnightUtc(addLondonDays(statDay, 1)).getTime() / 1000);
+}
+
 export function acceptAggregateMeasurement(
   body: unknown,
   context: AggregateServerContext,
@@ -117,11 +149,14 @@ export function acceptAggregateMeasurement(
   if (!pagePath || pagePath.includes("#")) return { ok: false, reason: "invalid_path" };
   if (typeof record.landing !== "boolean") return { ok: false, reason: "invalid_landing" };
   if (!analyticsConsentGranted(record.consent, context.now)) return { ok: false, reason: "invalid_consent" };
+  const dedupKey = normaliseIdentifier(record.dedupKey);
+  if (!dedupKey) return { ok: false, reason: "invalid_dedup" };
 
   const country = normaliseCountryCode(context.country);
   if (!country.ok) return country;
 
   const statDay = londonDate(context.now);
+  const dedupHash = hashDedupKey(dedupKey);
   return {
     ok: true,
     measurement: {
@@ -129,6 +164,8 @@ export function acceptAggregateMeasurement(
       statDay,
       expiresAt: retentionInstant(statDay),
       counterKey: countryCounterKey(country.country),
+      guardKey: sessionGuardKey(country.country, dedupHash),
+      guardExpiresAt: sessionGuardExpiry(statDay),
     },
   };
 }

@@ -3,12 +3,16 @@ import { describe, expect, it } from "vitest";
 import {
   acceptAggregateMeasurement,
   countryCounterKey,
+  hashDedupKey,
   normaliseCountryCode,
+  sessionGuardExpiry,
+  sessionGuardKey,
   UNKNOWN_COUNTRY,
   type AggregateServerContext,
 } from "@/lib/analytics/aggregate";
 import { retentionInstant } from "@/lib/analytics/dates";
 
+const DEDUP = "00000000-0000-4000-8000-00000000000a";
 const WINTER = new Date("2026-11-24T12:00:00.000Z");
 const CONSENT = {
   version: 1,
@@ -18,7 +22,14 @@ const CONSENT = {
 };
 
 function measured(fields: Record<string, unknown>): Record<string, unknown> {
-  return { ...fields, consent: CONSENT };
+  return { dedupKey: DEDUP, ...fields, consent: CONSENT };
+}
+
+function guardFor(country: string, statDay: string) {
+  return {
+    guardKey: sessionGuardKey(country, hashDedupKey(DEDUP)),
+    guardExpiresAt: sessionGuardExpiry(statDay),
+  };
 }
 
 function context(overrides: Partial<AggregateServerContext> = {}): AggregateServerContext {
@@ -39,8 +50,11 @@ describe("aggregate measurement", () => {
       statDay: "2026-11-24",
       expiresAt: retentionInstant("2026-11-24"),
       counterKey: countryCounterKey("GB"),
+      ...guardFor("GB", "2026-11-24"),
     });
     expect(accepted.measurement.counterKey).toBe("cc#GB");
+    expect(accepted.measurement.guardKey.startsWith("sg#GB#")).toBe(true);
+    expect(JSON.stringify(accepted.measurement)).not.toContain(DEDUP);
     expect(accepted.measurement).not.toHaveProperty("pagePath");
     expect(accepted.measurement).not.toHaveProperty("visitorId");
     expect(accepted.measurement).not.toHaveProperty("sessionId");
@@ -77,6 +91,10 @@ describe("aggregate measurement", () => {
     expect(after.measurement.statDay).toBe("2026-07-16");
     expect(before.measurement.expiresAt).toBe(retentionInstant("2026-07-15"));
     expect(after.measurement.expiresAt).toBe(retentionInstant("2026-07-16"));
+    expect(before.measurement.guardKey).toBe(after.measurement.guardKey);
+    expect(before.measurement.guardExpiresAt).toBe(sessionGuardExpiry("2026-07-15"));
+    expect(after.measurement.guardExpiresAt).toBe(sessionGuardExpiry("2026-07-16"));
+    expect(before.measurement.statDay).not.toBe(after.measurement.statDay);
   });
 
   it("uses the autumn London date and its retention instant", () => {
@@ -123,6 +141,26 @@ describe("aggregate measurement", () => {
       );
       expect(result, field).toEqual({ ok: false, reason: "unsupported_field" });
     }
+  });
+
+  it("rejects a missing or unsafe dedup key and keeps the raw value off the measurement", () => {
+    expect(acceptAggregateMeasurement(measured({ pagePath: "/contact", landing: false, dedupKey: "" }), context())).toEqual({
+      ok: false,
+      reason: "invalid_dedup",
+    });
+    expect(
+      acceptAggregateMeasurement(measured({ pagePath: "/contact", landing: false, dedupKey: "person@example.com" }), context()),
+    ).toEqual({ ok: false, reason: "invalid_dedup" });
+    const other = acceptAggregateMeasurement(
+      measured({ pagePath: "/contact", landing: false, dedupKey: "00000000-0000-4000-8000-00000000000b" }),
+      context(),
+    );
+    const same = acceptAggregateMeasurement(measured({ pagePath: "/about", landing: false }), context());
+    expect(other.ok && same.ok).toBe(true);
+    if (!other.ok || !same.ok) return;
+    expect(other.measurement.guardKey).not.toBe(same.measurement.guardKey);
+    expect(other.measurement.counterKey).toBe(same.measurement.counterKey);
+    expect(JSON.stringify(other.measurement)).not.toContain("00000000-0000-4000-8000-00000000000b");
   });
 
   it("rejects a body that is not a page-view object", () => {
