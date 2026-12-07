@@ -82,7 +82,10 @@
       "Sid": "DemoMeasureRestApiPolicy",
       "Effect": "Allow",
       "Action": "apigateway:UpdateRestApiPolicy",
-      "Resource": "arn:aws:apigateway:eu-west-2::/restapis",
+      "Resource": [
+        "arn:aws:apigateway:eu-west-2::/restapis",
+        "arn:aws:apigateway:eu-west-2::/restapis/djte2mdcw9"
+      ],
       "Condition": {
         "StringEquals": {
           "aws:RequestedRegion": "eu-west-2"

@@ -88,7 +88,11 @@ describe("demo measurement edge policy", () => {
     ]);
     const policy = edge.Statement.find((entry) => entry.Sid === "DemoMeasureRestApiPolicy");
     expect(policy?.Action).toBe("apigateway:UpdateRestApiPolicy");
-    expect(policy?.Resource).toBe("arn:aws:apigateway:eu-west-2::/restapis");
+    expect(policy?.Resource).toEqual([
+      "arn:aws:apigateway:eu-west-2::/restapis",
+      "arn:aws:apigateway:eu-west-2::/restapis/djte2mdcw9",
+    ]);
+    expect(JSON.stringify(policy?.Resource)).not.toContain("/restapis/*");
     const text = JSON.stringify(edge);
     expect(text).not.toContain("apigateway:DELETE");
     expect(text).not.toContain("secretsmanager:");
