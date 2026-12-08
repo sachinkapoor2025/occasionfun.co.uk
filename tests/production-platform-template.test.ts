@@ -40,6 +40,8 @@ describe("production platform template", () => {
     expect(platform.match(/AGGREGATE_MEASUREMENT_ENABLED: "false"/g)).toHaveLength(1);
     expect(platform).toContain('MEASURE_TRUSTED_API_ID: ""');
     expect(platform).not.toContain("AWS::CloudFront::Distribution");
+    expect(platform).not.toContain("AWS::CloudFront::OriginRequestPolicy");
+    expect(platform).not.toContain("MeasureOriginRequestPolicy");
     expect(platform).not.toContain("ORIGIN_VERIFY_SECRET");
     expect(platform).not.toContain('AGGREGATE_MEASUREMENT_ENABLED: "true"');
     expect(platform).not.toContain("geolite2");

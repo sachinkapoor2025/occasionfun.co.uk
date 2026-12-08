@@ -2428,13 +2428,14 @@ Resources:
     Properties:
       OriginRequestPolicyConfig:
         Name: occasionfun-demo-measure-viewer-country
-        Comment: CloudFront sets CloudFront-Viewer-Country and replaces a viewer-supplied value.
+        Comment: Forwards only CloudFront-Viewer-Country and Origin. The viewer Host header is omitted so API Gateway receives its own hostname.
         CookiesConfig:
           CookieBehavior: none
         HeadersConfig:
-          HeaderBehavior: allViewerAndWhitelistCloudFront
+          HeaderBehavior: whitelist
           Headers:
             - CloudFront-Viewer-Country
+            - Origin
         QueryStringsConfig:
           QueryStringBehavior: none
 
