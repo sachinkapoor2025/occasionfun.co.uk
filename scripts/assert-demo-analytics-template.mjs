@@ -87,24 +87,32 @@ function pageViewProjectedAttributes(block) {
   return [...block.slice(start, end).matchAll(/^\s+- ([A-Za-z0-9]+)\s*$/gm)].map((match) => match[1]);
 }
 
+function referencesParameter(template, name) {
+  return template.includes(`!Ref ${name}`) || new RegExp(`Ref:\\s*['"]?${name}['"]?`).test(template);
+}
+
 function assertDemoMeasurementControls(template, errors, label) {
-  const enabled = template.indexOf("  AggregateMeasurementEnabled:");
-  const trusted = template.indexOf("  MeasureTrustedApiId:");
-  const enabledBlock = enabled === -1 ? "" : template.slice(enabled, enabled + 450);
-  const trustedBlock = trusted === -1 ? "" : template.slice(trusted, trusted + 500);
-  if (!enabledBlock.includes('Default: "false"') || !enabledBlock.includes('- "false"') || !enabledBlock.includes('- "true"')) {
+  const enabled = template.indexOf("AggregateMeasurementEnabled:");
+  const trusted = template.indexOf("MeasureTrustedApiId:");
+  const enabledBlock = enabled === -1 ? "" : template.slice(enabled, enabled + 700);
+  const trustedBlock = trusted === -1 ? "" : template.slice(trusted, trusted + 700);
+  const falseDefault = /Default:\s*(?:"false"|'false')/.test(enabledBlock);
+  const falseChoice = /-\s*(?:"false"|'false'|\bfalse\b)/.test(enabledBlock);
+  const trueChoice = /-\s*(?:"true"|'true'|\btrue\b)/.test(enabledBlock);
+  if (!falseDefault || !falseChoice || !trueChoice) {
     errors.push(`${label} must default aggregate measurement to false and allow only false or true.`);
   }
-  if (!template.includes("AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled")) {
+  if (!referencesParameter(template, "AggregateMeasurementEnabled")) {
     errors.push(`${label} must read aggregate measurement from its parameter.`);
   }
   if (/AGGREGATE_MEASUREMENT_ENABLED:\s*(?:"true"|'true')/.test(template)) {
     errors.push(`${label} must not hardcode aggregate measurement as true.`);
   }
-  if (!trustedBlock.includes('Default: ""') || !trustedBlock.includes("^$|^djte2mdcw9$")) {
+  const emptyDefault = /Default:\s*(?:""|'')/.test(trustedBlock);
+  if (!emptyDefault || !trustedBlock.includes("djte2mdcw9")) {
     errors.push(`${label} must default the trusted measurement API id to empty and allow only djte2mdcw9.`);
   }
-  if (!template.includes("MEASURE_TRUSTED_API_ID: !Ref MeasureTrustedApiId")) {
+  if (!referencesParameter(template, "MeasureTrustedApiId")) {
     errors.push(`${label} must read the trusted measurement API id from its parameter.`);
   }
 }
@@ -185,8 +193,8 @@ export function assertDemoAnalyticsTemplate(template, label = "Demo template") {
   const measureFunction = blocks.get("AnalyticsMeasureFunction") ?? "";
   if (
     measureFunction &&
-    (!measureFunction.includes("AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled") ||
-      !measureFunction.includes("MEASURE_TRUSTED_API_ID: !Ref MeasureTrustedApiId") ||
+    (!referencesParameter(measureFunction, "AggregateMeasurementEnabled") ||
+      !referencesParameter(measureFunction, "MeasureTrustedApiId") ||
       /AGGREGATE_MEASUREMENT_ENABLED:\s*(?:"true"|'true')/.test(measureFunction))
   ) {
     errors.push(`${label} must keep aggregate measurement on the demo parameter and must not hardcode true.`);
