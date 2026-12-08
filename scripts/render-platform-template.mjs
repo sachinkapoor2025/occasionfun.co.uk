@@ -116,6 +116,14 @@ export function renderPlatformTemplate(template) {
   body = body.replaceAll("          - https://demo.d2oib89bmco9su.amplifyapp.com\r\n", "");
   body = body.replaceAll("          - https://d2oib89bmco9su.amplifyapp.com\r\n", "");
   for (const [from, to] of NAME_REPLACEMENTS) body = body.replaceAll(from, to);
+  body = body.replaceAll(
+    "AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled",
+    'AGGREGATE_MEASUREMENT_ENABLED: "false"',
+  );
+  body = body.replaceAll(
+    "MEASURE_TRUSTED_API_ID: !Ref MeasureTrustedApiId",
+    'MEASURE_TRUSTED_API_ID: ""',
+  );
 
   const rendered = `AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31

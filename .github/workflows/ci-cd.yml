@@ -413,6 +413,8 @@ jobs:
           AnalyticsDeployment: enabled
           MeasureEdge: enabled
           MeasureDistributionArn: "arn:aws:cloudfront::796174527529:distribution/EACJZZGIH16X1"
+          AggregateMeasurementEnabled: "true"
+          MeasureTrustedApiId: djte2mdcw9
           EOF
 
       - name: Update the existing demo stack
@@ -434,6 +436,7 @@ jobs:
         env:
           NEXT_PUBLIC_CONTACT_ENDPOINT: https://0e6zpkvbkj.execute-api.eu-west-2.amazonaws.com/contact
           NEXT_PUBLIC_SITE_URL: https://demo.d2oib89bmco9su.amplifyapp.com
+          NEXT_PUBLIC_ANALYTICS_MEASURE_URL: https://dvisntbgfyx21.cloudfront.net/analytics/measure
           FAIL_ON_PLACEHOLDERS: "false"
         run: npm run build
 

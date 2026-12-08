@@ -27,6 +27,7 @@ export const DEMO = {
   apiId: "0e6zpkvbkj",
   endpoint: "https://0e6zpkvbkj.execute-api.eu-west-2.amazonaws.com/contact",
   analyticsCollectUrl: "https://aemswyltyc.execute-api.eu-west-2.amazonaws.com/analytics/collect",
+  analyticsMeasureUrl: "https://dvisntbgfyx21.cloudfront.net/analytics/measure",
   siteUrl: "https://demo.d2oib89bmco9su.amplifyapp.com",
   amplifyAppId: "d2oib89bmco9su",
   amplifyBranch: "demo",

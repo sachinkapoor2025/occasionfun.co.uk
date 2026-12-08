@@ -380,8 +380,8 @@ describe("cookie and privacy notices", () => {
     render(<CookiesPage />);
     expect(screen.getByRole("heading", { name: "Cookie settings" })).toBeVisible();
     expect(screen.getByText(/versioned consent record/i)).toBeVisible();
-    expect(screen.getByText(/If you allow analytics/i)).toBeVisible();
-    expect(screen.getByText(/does not include your IP address/i)).toBeVisible();
+    expect(screen.getAllByText(/If you allow analytics/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/does not include your IP address/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/does not use Google Analytics/i)).toBeVisible();
     expect(screen.queryByText(/not active in this release/i)).not.toBeInTheDocument();
     expect(screen.getByText("occasionfun-cookie-consent")).toBeVisible();
@@ -392,25 +392,23 @@ describe("cookie and privacy notices", () => {
     expect(screen.getByText("occasionfun-enquiry-chat")).toBeVisible();
     expect(screen.getByText("occasionfun-enquiry-chat-transcript")).toBeVisible();
     expect(screen.getAllByText(/legal review/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Aggregate page-view counts are not being collected/i)).toBeVisible();
+    expect(screen.getByText(/counts this browser tab once for each country/i)).toBeVisible();
     expect(screen.getByText(/random visitor reference and a random session reference/i)).toBeVisible();
-    expect(screen.getByText(/does not currently write counts/i)).toBeVisible();
-    expect(screen.getAllByText(/Reserved for aggregate measurement/i)).toHaveLength(2);
-    expect(screen.getAllByText(/not currently written/i)).toHaveLength(2);
-    expect(screen.getAllByText(/contains no identifier/i)).toHaveLength(2);
+    expect(screen.getByText("occasionfun-measure-dedup")).toBeVisible();
+    expect(screen.getByText(/The server stores a hash of it/i)).toBeVisible();
     expect(screen.queryByText(/Stores only the value 1/i)).not.toBeInTheDocument();
   });
 
   it("does not claim that the contact service stores an IP address for rate limiting", () => {
     render(<PrivacyPage />);
     expect(screen.getByText(/does not store your IP address for analytics/i)).toBeVisible();
-    expect(screen.getByText(/If you allow analytics/i)).toBeVisible();
+    expect(screen.getAllByText(/If you allow analytics/i).length).toBeGreaterThan(0);
     expect(screen.queryByText(/not active/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/network identifiers used for rate limiting/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Review required/i)).toBeVisible();
     expect(screen.getByText(/random visitor reference and a random session reference/i)).toBeVisible();
-    expect(screen.getByText(/does not currently write counts/i)).toBeVisible();
-    expect(screen.getByText(/Country is not measured/i)).toBeVisible();
+    expect(screen.getByText(/records this browser tab once for the London date/i)).toBeVisible();
+    expect(screen.queryByText(/Country is not measured/i)).not.toBeInTheDocument();
     expect(screen.getByText(/still a draft and needs legal review/i)).toBeVisible();
   });
 });

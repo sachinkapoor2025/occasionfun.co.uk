@@ -56,10 +56,13 @@ describe("demo analytics template guard", () => {
     ).not.toThrow();
     expect(() =>
       assertDemoAnalyticsTemplate(
-        template.replace('AGGREGATE_MEASUREMENT_ENABLED: "false"', 'AGGREGATE_MEASUREMENT_ENABLED: "true"'),
+        template.replace(
+          "AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled",
+          'AGGREGATE_MEASUREMENT_ENABLED: "true"',
+        ),
         "flag",
       ),
-    ).toThrow(/string false exactly once/);
+    ).toThrow(/must not hardcode aggregate measurement as true/);
     const newline = template.includes("\r\n") ? "\r\n" : "\n";
     const widened = template.replace(
       `              - occurredAt${newline}`,

@@ -54,10 +54,23 @@ function refuseApi(branch, label) {
  * fall back to it when the branch variable is empty. A demo URL on any
  * other branch, or a production URL on demo, is refused.
  */
-export function resolvePublicEnv(branch, current = {}) {
-  if (typeof current[ANALYTICS_MEASURE_URL_KEY] === "string" && current[ANALYTICS_MEASURE_URL_KEY]) {
-    throw new Error("NEXT_PUBLIC_ANALYTICS_MEASURE_URL must remain unset.");
+function assertMeasureUrl(branch, current) {
+  const supplied = current[ANALYTICS_MEASURE_URL_KEY];
+  const name = typeof branch === "string" ? branch : "";
+  if (name !== "demo") {
+    if (typeof supplied === "string" && supplied) {
+      throw new Error("NEXT_PUBLIC_ANALYTICS_MEASURE_URL must remain unset.");
+    }
+    return "";
   }
+  if (typeof supplied === "string" && supplied && supplied !== DEMO.analyticsMeasureUrl) {
+    throw new Error("NEXT_PUBLIC_ANALYTICS_MEASURE_URL must stay the verified CloudFront measurement endpoint.");
+  }
+  return DEMO.analyticsMeasureUrl;
+}
+
+export function resolvePublicEnv(branch, current = {}) {
+  const measureUrl = assertMeasureUrl(branch, current);
   const name = typeof branch === "string" ? branch : "";
   const endpoint = current.NEXT_PUBLIC_CONTACT_ENDPOINT ?? "";
   const site = current.NEXT_PUBLIC_SITE_URL ?? "";
@@ -71,6 +84,7 @@ export function resolvePublicEnv(branch, current = {}) {
       NEXT_PUBLIC_CONTACT_ENDPOINT: endpoint || DEMO.endpoint,
       NEXT_PUBLIC_SITE_URL: site || DEMO.siteUrl,
       [ANALYTICS_COLLECT_URL_KEY]: DEMO.analyticsCollectUrl,
+      [ANALYTICS_MEASURE_URL_KEY]: measureUrl,
       ...demoAdminEnv(current),
     };
   }
@@ -151,6 +165,9 @@ export function renderPublicEnv(branch, env) {
   }
   if (resolved[ANALYTICS_COLLECT_URL_KEY]) {
     lines.push(`${ANALYTICS_COLLECT_URL_KEY}=${resolved[ANALYTICS_COLLECT_URL_KEY]}`);
+  }
+  if (resolved[ANALYTICS_MEASURE_URL_KEY]) {
+    lines.push(`${ANALYTICS_MEASURE_URL_KEY}=${resolved[ANALYTICS_MEASURE_URL_KEY]}`);
   }
   for (const key of ADMIN_ENV_KEYS) {
     if (resolved[key]) lines.push(`${key}=${resolved[key]}`);

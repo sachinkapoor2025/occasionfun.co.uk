@@ -193,6 +193,6 @@ describe("cookie consent comparison", () => {
     expect(screen.getByText(/Essential-only choices are not retained/)).toBeVisible();
     expect(screen.getByText(/Analytics-consented visitors in this period: 4/)).toBeVisible();
     expect(screen.getByText(/not written to the visitor tables/)).toBeVisible();
-    expect(screen.getByText(/Country is not stored on these visits/)).toBeVisible();
+    expect(screen.getByText(/Country is not stored on these individual visits/)).toBeVisible();
   });
 });

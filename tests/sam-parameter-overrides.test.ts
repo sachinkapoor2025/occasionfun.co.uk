@@ -52,6 +52,8 @@ const demoParameters = [
   "AnalyticsDeployment: enabled",
   "MeasureEdge: enabled",
   'MeasureDistributionArn: "arn:aws:cloudfront::796174527529:distribution/EACJZZGIH16X1"',
+  'AggregateMeasurementEnabled: "true"',
+  "MeasureTrustedApiId: djte2mdcw9",
   "",
 ].join("\n");
 
@@ -150,6 +152,8 @@ describe("SAM parameter overrides", () => {
       AnalyticsDeployment: "enabled",
       MeasureEdge: "enabled",
       MeasureDistributionArn: "arn:aws:cloudfront::796174527529:distribution/EACJZZGIH16X1",
+      AggregateMeasurementEnabled: "true",
+      MeasureTrustedApiId: "djte2mdcw9",
     });
     expect(values.CognitoLifecycle).toBeUndefined();
     const apply = script.slice(
@@ -162,9 +166,13 @@ describe("SAM parameter overrides", () => {
     expect(workflow("ci-cd.yml")).toContain("AnalyticsDeployment: enabled");
     expect(workflow("ci-cd.yml")).toContain("MeasureEdge: enabled");
     expect(workflow("ci-cd.yml")).toContain('MeasureDistributionArn: "arn:aws:cloudfront::796174527529:distribution/EACJZZGIH16X1"');
+    expect(workflow("ci-cd.yml")).toContain('AggregateMeasurementEnabled: "true"');
+    expect(workflow("ci-cd.yml")).toContain("MeasureTrustedApiId: djte2mdcw9");
     expect(workflow("ci-cd.yml")).not.toContain('MeasureDistributionArn: ""');
     const productionJob = workflow("ci-cd.yml").slice(workflow("ci-cd.yml").indexOf("  deploy-production:"));
     expect(productionJob).not.toContain("MeasureEdge");
+    expect(productionJob).not.toContain("AggregateMeasurementEnabled");
+    expect(productionJob).not.toContain("MeasureTrustedApiId");
     expect(samDeploy).toContain('--role-arn "$DEMO_CLOUDFORMATION_ROLE_ARN"');
   });
 

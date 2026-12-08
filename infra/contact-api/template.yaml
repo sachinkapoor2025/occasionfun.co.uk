@@ -91,6 +91,24 @@ Parameters:
       After that distribution exists, set this to its ARN and deploy again.
       The pattern rejects a wildcard. This value is not a secret and it is not
       the public measurement URL.
+  AggregateMeasurementEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "false"
+      - "true"
+    Description: >
+      Demo contact stack only. false leaves country measurement off.
+      true allows the measurement function to write consented tab counts.
+      Production rendering forces this back to false.
+  MeasureTrustedApiId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^djte2mdcw9$"
+    Description: >
+      Demo contact stack only. Empty trusts no CloudFront country header.
+      The only accepted id is the existing measurement REST API djte2mdcw9.
+      Production rendering forces this back to empty.
   # END DEMO ANALYTICS PARAMETERS
 
 Conditions:
@@ -1503,14 +1521,13 @@ Resources:
       MemorySize: 256
       CodeUri: analytics-measure-dist/
       Timeout: 10
-      Description: Demo aggregate page counters. No visitor identifiers. Writes stay off until privacy review.
+      Description: Demo aggregate tab-session counters. No visitor identifiers. Country comes from CloudFront.
       Environment:
         Variables:
           TRAFFIC_STATS_TABLE_NAME: !Ref TrafficStatsTable
-          # Writes stay off until the privacy notice and statistical-purpose review are approved.
-          AGGREGATE_MEASUREMENT_ENABLED: "false"
-          # Empty until the protected REST API exists. An empty value trusts no country.
-          MEASURE_TRUSTED_API_ID: ""
+          # Demo sets these from parameters. Production rendering replaces both with false and empty.
+          AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled
+          MEASURE_TRUSTED_API_ID: !Ref MeasureTrustedApiId
 
   AnalyticsMeasureFunctionPostMeasurePermission:
     Type: AWS::Lambda::Permission

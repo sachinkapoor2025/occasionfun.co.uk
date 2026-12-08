@@ -74,17 +74,12 @@ export default function PrivacyPage() {
               list, and international-transfer statement are not stated here.
             </p>
             <p className="mt-3">
-              A separate aggregate counter, which does not store the visitor
-              reference or the session reference, is not being collected and
-              does not currently write counts. Country is not measured.
-            </p>
-            <p className="mt-3">
-              Proposed wording for review. This collection is not enabled.
-              If aggregate measurement is later approved, a page view could add
-              one to a count for the London date and the country reported by
-              the content network. That count would not store an IP address,
-              a visitor reference, or a precise location. This sentence is not
-              the current notice.
+              If you allow analytics, a separate count records this browser tab
+              once for the London date and the country reported by the content
+              network. The count does not store your IP address, name, email
+              address, visitor reference, or the tab reference itself. Choosing
+              essential only stops further counts and removes the tab reference
+              from this browser.
             </p>
           </section>
 

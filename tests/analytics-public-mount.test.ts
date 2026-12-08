@@ -23,13 +23,13 @@ describe("public analytics collection mount", () => {
     expect(layout).not.toContain("https://");
   });
 
-  it("sets the demo collect URL from the deployment target and leaves measurement unset", () => {
+  it("sets the demo collect and CloudFront measurement URLs from the deployment target", () => {
     const amplify = source("scripts/amplify-public-env.mjs");
     const targets = source("scripts/deployment-targets.mjs");
     expect(amplify).toContain("DEMO.analyticsCollectUrl");
+    expect(amplify).toContain("DEMO.analyticsMeasureUrl");
     expect(amplify).toContain("NEXT_PUBLIC_ANALYTICS_MEASURE_URL must remain unset");
     expect(targets).toContain("aemswyltyc.execute-api.eu-west-2.amazonaws.com/analytics/collect");
-    expect(targets).not.toContain("ANALYTICS_MEASURE");
-    expect(targets).not.toContain("/analytics/measure");
+    expect(targets).toContain("https://dvisntbgfyx21.cloudfront.net/analytics/measure");
   });
 });

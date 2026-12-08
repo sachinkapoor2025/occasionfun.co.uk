@@ -174,6 +174,8 @@ describe("consent storage", () => {
     localStorage.setItem("site-theme", "keep-local");
     localStorage.setItem("CognitoIdentityServiceProvider.example.clockDrift", "0");
     sessionStorage.setItem(ANALYTICS_SESSION_ID_KEY, "session-to-remove");
+    sessionStorage.setItem("occasionfun-measure-dedup", "00000000-0000-4000-8000-000000000001");
+    sessionStorage.setItem("occasionfun-aggregate-landing", "1");
     sessionStorage.setItem("admin-note", "keep-session");
     sessionStorage.setItem(
       "CognitoIdentityServiceProvider.example.accessToken",
@@ -197,6 +199,8 @@ describe("consent storage", () => {
     expect(isAnalyticsConsentGranted()).toBe(false);
     expect(localStorage.getItem(ANALYTICS_VISITOR_ID_KEY)).toBeNull();
     expect(sessionStorage.getItem(ANALYTICS_SESSION_ID_KEY)).toBeNull();
+    expect(sessionStorage.getItem("occasionfun-measure-dedup")).toBeNull();
+    expect(sessionStorage.getItem("occasionfun-aggregate-landing")).toBeNull();
     expect(localStorage.getItem("site-theme")).toBe("keep-local");
     expect(localStorage.getItem("CognitoIdentityServiceProvider.example.clockDrift")).toBe("0");
     expect(sessionStorage.getItem("admin-note")).toBe("keep-session");
@@ -204,7 +208,13 @@ describe("consent storage", () => {
       "admin-access-token",
     );
     expect(removed.sort()).toEqual(
-      [ANALYTICS_SESSION_ID_KEY, ANALYTICS_VISITOR_ID_KEY, WITHDRAWAL_BLOCK_KEY].sort(),
+      [
+        ANALYTICS_SESSION_ID_KEY,
+        ANALYTICS_VISITOR_ID_KEY,
+        "occasionfun-measure-dedup",
+        "occasionfun-aggregate-landing",
+        WITHDRAWAL_BLOCK_KEY,
+      ].sort(),
     );
     expect(localStorage.getItem(WITHDRAWAL_BLOCK_KEY)).toBeNull();
   });

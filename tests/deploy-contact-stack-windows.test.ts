@@ -63,6 +63,8 @@ function writeDemoParameters(analytics = "AnalyticsDeployment: enabled"): string
       `AllowedOrigins: "${originsValue(DEMO.origins)}"`,
       "AdminDeploymentPhase: api",
       analytics,
+      'AggregateMeasurementEnabled: "true"',
+      "MeasureTrustedApiId: djte2mdcw9",
       "",
     ].join("\n"),
   );
@@ -218,7 +220,7 @@ describe("Windows change-set review", () => {
     ).not.toThrow();
     expect(() =>
       assertMeasurementDisabled('AGGREGATE_MEASUREMENT_ENABLED: "true"\n', "template"),
-    ).toThrow(/string false/);
+    ).toThrow(/must not set AGGREGATE_MEASUREMENT_ENABLED to true/);
     expect(() =>
       assertNoProductionResourceAssignment(
         "Description: production as stack occasionfun-co-uk-prod-contact.\nFunctionName: occasionfun-co-uk-contact\n",

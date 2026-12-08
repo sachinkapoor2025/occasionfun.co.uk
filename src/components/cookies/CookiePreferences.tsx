@@ -65,7 +65,7 @@ function statusText(consent: ReturnType<typeof useConsent>): string {
     return "Current choice: essential only. Analytics is off.";
   }
   if (consent.outcome === "analytics") {
-    return "Current choice: analytics allowed. Page views on this browser can be stored. You can switch back to essential only, which stops further collection.";
+    return "Current choice: analytics allowed. Page views on this browser can be stored, and this tab can be counted once per country per London day. Essential only stops further measurement and removes the tab measurement id.";
   }
   if (consent.reason === "legacy" || consent.reason === "invalid" || consent.reason === "unreadable") {
     return "A previous or unreadable choice is stored. It does not allow analytics. Please choose again.";

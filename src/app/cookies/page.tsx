@@ -58,18 +58,15 @@ export default function CookiesPage() {
               analytics service.
             </p>
             <p className="mt-3">
-              Aggregate page-view counts are not being collected. Allowing
-              analytics can still store the first-party page view described
-              above. The separate aggregate counter does not currently write
-              counts. The landing marker named below is reserved for aggregate
-              measurement, is not currently written, and contains no identifier.
-            </p>
-            <p className="mt-3">
-              Proposed wording for review. This collection is not enabled.
-              A later approved aggregate count could record the country
-              supplied by the content network for a consented page view,
-              without an IP address or a visitor reference. That wording is
-              not in effect.
+              If you allow analytics, this website also counts this browser tab
+              once for each country on each Europe/London day. The country is
+              the one reported by the content network. This browser cannot
+              choose or send a country code. The request does not include your
+              IP address, name, or email address. The server keeps a one-way
+              hash of a random tab reference so a refresh of the same tab is
+              not counted again. That hash is removed after the London day.
+              Choosing essential only stops further measurement and removes the
+              tab reference from this browser.
             </p>
             <p className="mt-3">
               Choosing essential only stops further collection and removes the
@@ -134,7 +131,14 @@ export default function CookiesPage() {
                     <td className="py-3 pr-4">occasionfun-aggregate-landing</td>
                     <td className="py-3 pr-4">Analytics (session storage)</td>
                     <td className="py-3">
-                      Reserved for aggregate measurement. It is not currently written. It contains no identifier.
+                      Marks the first page in this tab after you allow analytics. It contains no identifier and is removed when you return to essential only.
+                    </td>
+                  </tr>
+                  <tr className="border-b border-slate-200 align-top">
+                    <td className="py-3 pr-4">occasionfun-measure-dedup</td>
+                    <td className="py-3 pr-4">Analytics (session storage)</td>
+                    <td className="py-3">
+                      A random reference for this tab, written only after you allow analytics. It is removed when you return to essential only. The server stores a hash of it, not the reference itself.
                     </td>
                   </tr>
                   <tr className="border-b border-slate-200 align-top">

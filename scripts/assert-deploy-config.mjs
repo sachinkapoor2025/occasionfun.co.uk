@@ -132,6 +132,19 @@ export function assertDeployConfig(input) {
   if (input.environment === "prod" && measureEdge) {
     errors.push("Production parameters must not set MeasureEdge.");
   }
+  const aggregateMeasurement = input.parameters.AggregateMeasurementEnabled;
+  const trustedMeasureApi = input.parameters.MeasureTrustedApiId;
+  if (input.environment === "demo") {
+    if (aggregateMeasurement !== "true") {
+      errors.push("Demo deployments must set AggregateMeasurementEnabled to true.");
+    }
+    if (trustedMeasureApi !== "djte2mdcw9") {
+      errors.push("Demo deployments must set MeasureTrustedApiId to djte2mdcw9.");
+    }
+  }
+  if ((input.environment === "prod" || input.environment === "platform") && (aggregateMeasurement || trustedMeasureApi)) {
+    errors.push("Production parameters must not enable aggregate measurement.");
+  }
   if (input.environment === "demo") {
     if (input.expectedApiId !== DEMO.apiId) errors.push("Demo API id must stay 0e6zpkvbkj.");
     if (input.expectedEndpoint !== DEMO.endpoint) {

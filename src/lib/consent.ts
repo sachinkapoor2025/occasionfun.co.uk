@@ -355,6 +355,8 @@ function clearAnalyticsIdentifiers(): void {
   }
   try {
     window.sessionStorage.removeItem(ANALYTICS_SESSION_ID_KEY);
+    window.sessionStorage.removeItem("occasionfun-measure-dedup");
+    window.sessionStorage.removeItem("occasionfun-aggregate-landing");
   } catch {
     // Same as above. Other session values are left untouched.
   }

@@ -49,7 +49,11 @@ export function CookieConsentPanel({
           written to the visitor tables. Essential-only choices are not retained, so a consent percentage cannot be
           calculated. Analytics-consented visitors in this period: {analyticsLabel}.
         </p>
-        <p>Country is not stored on these visits, and no country aggregate is being collected yet.</p>
+        <p>
+          Country is not stored on these individual visits. Consented unique tab sessions are counted separately by
+          the country the content network reports. That count does not include a tab id, an IP address, a name, or an
+          email address.
+        </p>
       </div>
       ) : null}
     </section>

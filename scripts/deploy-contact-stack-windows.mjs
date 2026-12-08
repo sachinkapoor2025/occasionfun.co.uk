@@ -254,6 +254,15 @@ export function assertArtifactBucket(bucket) {
 
 export function assertMeasurementDisabled(templateText, label) {
   const text = String(templateText);
+  if (/AGGREGATE_MEASUREMENT_ENABLED:\s*(?:"true"|'true')/.test(text)) {
+    throw new Error(`${label} must not set AGGREGATE_MEASUREMENT_ENABLED to true.`);
+  }
+  if (text.includes("AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled")) {
+    if (!/AggregateMeasurementEnabled:[\s\S]{0,400}Default:\s*"false"/.test(text)) {
+      throw new Error(`${label} must default AggregateMeasurementEnabled to false.`);
+    }
+    return;
+  }
   const values = [...text.matchAll(/AGGREGATE_MEASUREMENT_ENABLED:\s*(?:"([^"]*)"|'([^']*)')/g)].map(
     (match) => match[1] ?? match[2],
   );

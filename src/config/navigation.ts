@@ -30,6 +30,7 @@ export const footerExplore = [
 export const legalNav = [
   { href: "/privacy", label: "Privacy" },
   { href: "/cookies", label: "Cookies" },
+  { href: "/cookies#cookie-settings-heading", label: "Cookie settings" },
   { href: "/terms", label: "Terms" },
   { href: "/policies", label: "Policies" },
 ] as const;

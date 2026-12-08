@@ -142,7 +142,9 @@ export function CookieBanner() {
           <p id={descriptionId} className="mt-3 text-sm leading-relaxed text-slate-600">
             Essential storage is needed for this site to work, including remembering this choice.
             Analytics storage is optional. Allowing analytics stores a first-party page view for pages
-            you open after that choice. It does not store your IP address. See our{" "}
+            you open after that choice, and counts this browser tab once for the country reported by
+            the content network on each London day. The browser does not choose that country. It does
+            not store your IP address. See our{" "}
             <Link href="/cookies" className="font-semibold text-accent underline-offset-2 hover:underline">
               cookie notice
             </Link>

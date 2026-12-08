@@ -59,6 +59,7 @@ describe("critical routes and content integrity", () => {
     expect(legalNav.map((item) => item.href)).toEqual([
       "/privacy",
       "/cookies",
+      "/cookies#cookie-settings-heading",
       "/terms",
       "/policies",
     ]);

@@ -46,16 +46,20 @@ export function documentTrafficUpdates(
         const command: TransactWriteCommandInput = {
           TransactItems: [
             {
-              Put: {
+              Update: {
                 TableName: input.tableName,
-                Item: {
-                  statDay: input.guard.statDay,
-                  statKey: input.guard.statKey,
-                  metric: SESSION_GUARD_METRIC,
-                  expiresAt: input.guard.expiresAt,
-                },
+                Key: { statDay: input.guard.statDay, statKey: input.guard.statKey },
+                UpdateExpression: "SET #metric = :metric, #expiresAt = :expiresAt",
                 ConditionExpression: "attribute_not_exists(#statKey)",
-                ExpressionAttributeNames: { "#statKey": "statKey" },
+                ExpressionAttributeNames: {
+                  "#metric": "metric",
+                  "#expiresAt": "expiresAt",
+                  "#statKey": "statKey",
+                },
+                ExpressionAttributeValues: {
+                  ":metric": SESSION_GUARD_METRIC,
+                  ":expiresAt": input.guard.expiresAt,
+                },
               },
             },
             { Update: input.counter },

@@ -87,10 +87,26 @@ function pageViewProjectedAttributes(block) {
   return [...block.slice(start, end).matchAll(/^\s+- ([A-Za-z0-9]+)\s*$/gm)].map((match) => match[1]);
 }
 
-function measurementFlag(template) {
-  return [...template.matchAll(/AGGREGATE_MEASUREMENT_ENABLED:\s*(?:"([^"]*)"|'([^']*)')/g)].map(
-    (match) => match[1] ?? match[2] ?? "",
-  );
+function assertDemoMeasurementControls(template, errors, label) {
+  const enabled = template.indexOf("  AggregateMeasurementEnabled:");
+  const trusted = template.indexOf("  MeasureTrustedApiId:");
+  const enabledBlock = enabled === -1 ? "" : template.slice(enabled, enabled + 450);
+  const trustedBlock = trusted === -1 ? "" : template.slice(trusted, trusted + 500);
+  if (!enabledBlock.includes('Default: "false"') || !enabledBlock.includes('- "false"') || !enabledBlock.includes('- "true"')) {
+    errors.push(`${label} must default aggregate measurement to false and allow only false or true.`);
+  }
+  if (!template.includes("AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled")) {
+    errors.push(`${label} must read aggregate measurement from its parameter.`);
+  }
+  if (/AGGREGATE_MEASUREMENT_ENABLED:\s*(?:"true"|'true')/.test(template)) {
+    errors.push(`${label} must not hardcode aggregate measurement as true.`);
+  }
+  if (!trustedBlock.includes('Default: ""') || !trustedBlock.includes("^$|^djte2mdcw9$")) {
+    errors.push(`${label} must default the trusted measurement API id to empty and allow only djte2mdcw9.`);
+  }
+  if (!template.includes("MEASURE_TRUSTED_API_ID: !Ref MeasureTrustedApiId")) {
+    errors.push(`${label} must read the trusted measurement API id from its parameter.`);
+  }
 }
 
 /**
@@ -135,10 +151,7 @@ export function assertDemoAnalyticsTemplate(template, label = "Demo template") {
       errors.push(`${label} does not integrate GET ${route} with AnalyticsActivityFunction.`);
     }
   }
-  const flags = measurementFlag(template);
-  if (flags.length !== 1 || flags[0] !== "false") {
-    errors.push(`${label} must set AGGREGATE_MEASUREMENT_ENABLED to the string false exactly once.`);
-  }
+  assertDemoMeasurementControls(template, errors, label);
   const ingest = resourceBlock(template, "AnalyticsIngestFunction");
   const sourceUses = ingest ? ingest.split(INGEST_CODE_URI).length - 1 : 0;
   const builtUses = ingest ? ingest.split("CodeUri: AnalyticsIngestFunction").length - 1 : 0;
@@ -170,8 +183,13 @@ export function assertDemoAnalyticsTemplate(template, label = "Demo template") {
     errors.push(`${label} must retain TrafficStatsTable on deletion and replacement.`);
   }
   const measureFunction = blocks.get("AnalyticsMeasureFunction") ?? "";
-  if (measureFunction && measurementFlag(measureFunction).join(",") !== "false") {
-    errors.push(`${label} must keep aggregate measurement disabled on AnalyticsMeasureFunction.`);
+  if (
+    measureFunction &&
+    (!measureFunction.includes("AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled") ||
+      !measureFunction.includes("MEASURE_TRUSTED_API_ID: !Ref MeasureTrustedApiId") ||
+      /AGGREGATE_MEASUREMENT_ENABLED:\s*(?:"true"|'true')/.test(measureFunction))
+  ) {
+    errors.push(`${label} must keep aggregate measurement on the demo parameter and must not hardcode true.`);
   }
   if (errors.length > 0) throw new Error(errors.join("\n"));
 }

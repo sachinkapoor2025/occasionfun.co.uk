@@ -190,9 +190,9 @@ describe("demo analytics infrastructure", () => {
     expect(fn).toContain("Handler: measure.handler");
     expect(fn).not.toContain("CodeUri: analytics-dist/");
     expect(fn).toContain("TRAFFIC_STATS_TABLE_NAME: !Ref TrafficStatsTable");
-    expect(fn).toContain('AGGREGATE_MEASUREMENT_ENABLED: "false"');
+    expect(fn).toContain("AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled");
     expect(fn).not.toContain('AGGREGATE_MEASUREMENT_ENABLED: "true"');
-    expect(fn).toContain('MEASURE_TRUSTED_API_ID: ""');
+    expect(fn).toContain("MEASURE_TRUSTED_API_ID: !Ref MeasureTrustedApiId");
     expect(fn).not.toContain("GEOLITE2_COUNTRY_DB");
     expect(fn).not.toContain("ORIGIN_VERIFY_SECRET");
     expect(fn).not.toContain("VISITORS_TABLE_NAME");
@@ -230,7 +230,7 @@ describe("demo analytics infrastructure", () => {
     expect(permission).not.toContain("POST/analytics/measure");
     expect(block(template, "AnalyticsMeasureRole")).toContain("dynamodb:UpdateItem");
     expect(block(template, "AnalyticsMeasureRole")).not.toContain("dynamodb:Query");
-    expect(block(template, "AnalyticsMeasureFunction")).toContain('AGGREGATE_MEASUREMENT_ENABLED: "false"');
+    expect(block(template, "AnalyticsMeasureFunction")).toContain("AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled");
     expect(block(template, "AnalyticsHttpApi")).not.toContain("/analytics/summary");
   });
 
@@ -253,7 +253,7 @@ describe("demo analytics infrastructure", () => {
     expect(activityRole).not.toContain("LeadsTable");
     expect(block(template, "AnalyticsIngestFunction")).toContain("CodeUri: analytics-dist/");
     expect(block(template, "AnalyticsIngestFunction")).not.toContain("s3://");
-    expect(block(template, "AnalyticsMeasureFunction")).toContain('AGGREGATE_MEASUREMENT_ENABLED: "false"');
+    expect(block(template, "AnalyticsMeasureFunction")).toContain("AGGREGATE_MEASUREMENT_ENABLED: !Ref AggregateMeasurementEnabled");
   });
 
   it("removes analytics from production and leaves contact and admin resources in place", () => {

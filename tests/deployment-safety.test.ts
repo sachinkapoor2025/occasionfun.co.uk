@@ -91,7 +91,12 @@ function baseInput(environment: "demo" | "prod") {
       SmtpSecretArn: SMTP_SECRET_ARN,
       AllowedOrigins: originsValue(target.origins),
       ...(environment === "demo"
-        ? { AdminDeploymentPhase: "api", AnalyticsDeployment: "enabled" }
+        ? {
+            AdminDeploymentPhase: "api",
+            AnalyticsDeployment: "enabled",
+            AggregateMeasurementEnabled: "true",
+            MeasureTrustedApiId: "djte2mdcw9",
+          }
         : {}),
     } as {
       Environment: string;
@@ -99,6 +104,8 @@ function baseInput(environment: "demo" | "prod") {
       AllowedOrigins: string;
       AdminDeploymentPhase?: string;
       AnalyticsDeployment?: string;
+      AggregateMeasurementEnabled?: string;
+      MeasureTrustedApiId?: string;
     },
   };
 }
@@ -1794,7 +1801,12 @@ describe("GitHub Actions workflows", () => {
     expect(production.indexOf("update-branch")).toBeLessThan(production.indexOf("production-release"));
     expect(production.indexOf("production-release")).toBeLessThan(production.indexOf("smoke-production.mjs"));
     expect(pipeline).not.toContain("PRODUCTION_NON_ADMIN_BEARER");
-    expect(pipeline).not.toContain("NEXT_PUBLIC_ANALYTICS_MEASURE_URL");
+    expect(production).not.toContain("NEXT_PUBLIC_ANALYTICS_MEASURE_URL");
+    expect(production).not.toContain("AGGREGATE_MEASUREMENT_ENABLED");
+    expect(production).not.toContain("AggregateMeasurementEnabled");
+    expect(demo).toContain(
+      "NEXT_PUBLIC_ANALYTICS_MEASURE_URL: https://dvisntbgfyx21.cloudfront.net/analytics/measure",
+    );
     expect(pipeline).not.toContain("AGGREGATE_MEASUREMENT_ENABLED");
     expect(pipeline).toContain("vars.PRODUCTION_DEPLOYMENTS_ENABLED == 'true'");
     expect(
@@ -1878,6 +1890,7 @@ describe("GitHub Actions workflows", () => {
       NEXT_PUBLIC_CONTACT_ENDPOINT: DEMO.endpoint,
       NEXT_PUBLIC_SITE_URL: DEMO.siteUrl,
       NEXT_PUBLIC_ANALYTICS_COLLECT_URL: DEMO.analyticsCollectUrl,
+      NEXT_PUBLIC_ANALYTICS_MEASURE_URL: DEMO.analyticsMeasureUrl,
       ...demoAdmin,
     });
     expect(
@@ -1886,6 +1899,7 @@ describe("GitHub Actions workflows", () => {
       NEXT_PUBLIC_CONTACT_ENDPOINT: DEMO.endpoint,
       NEXT_PUBLIC_SITE_URL: DEMO.siteUrl,
       NEXT_PUBLIC_ANALYTICS_COLLECT_URL: DEMO.analyticsCollectUrl,
+      NEXT_PUBLIC_ANALYTICS_MEASURE_URL: DEMO.analyticsMeasureUrl,
       ...demoAdmin,
     });
     const productionPublic = {
@@ -1943,11 +1957,12 @@ describe("GitHub Actions workflows", () => {
     expect(demoRendered).toContain(
       `NEXT_PUBLIC_ANALYTICS_COLLECT_URL=${DEMO.analyticsCollectUrl}`,
     );
-    expect(demoRendered).not.toContain("NEXT_PUBLIC_ANALYTICS_MEASURE_URL");
+    expect(demoRendered).toContain(`NEXT_PUBLIC_ANALYTICS_MEASURE_URL=${DEMO.analyticsMeasureUrl}`);
+    expect(demoRendered).toContain("https://dvisntbgfyx21.cloudfront.net/analytics/measure");
     expect(demoRendered).not.toContain(PRODUCTION.apiId);
     expect(() =>
       resolvePublicEnv("demo", { NEXT_PUBLIC_ANALYTICS_MEASURE_URL: "https://example.test/analytics/measure" }),
-    ).toThrow(/MEASURE_URL must remain unset/);
+    ).toThrow(/verified CloudFront measurement endpoint/);
     const rendered = renderPublicEnv("main", {
       AWS_SECRET_ACCESS_KEY: "secret-value",
       SMTP_SECRET_ARN: "arn:aws:secretsmanager:eu-west-2:796174527529:secret:smtp",
@@ -2322,6 +2337,8 @@ describe("deployment script configuration check", () => {
         `AllowedOrigins: "${originsValue(DEMO.origins)}"`,
         "AdminDeploymentPhase: api",
         "AnalyticsDeployment: enabled",
+        'AggregateMeasurementEnabled: "true"',
+        "MeasureTrustedApiId: djte2mdcw9",
         "",
       ].join("\n"),
     );
@@ -2389,7 +2406,14 @@ function runConfigCheck(
       `Environment: ${target.environment}`,
       `SmtpSecretArn: ${SMTP_SECRET_ARN}`,
       `AllowedOrigins: "${originsValue(target.origins)}"`,
-      ...(environment === "demo" ? ["AdminDeploymentPhase: api", "AnalyticsDeployment: enabled"] : []),
+      ...(environment === "demo"
+        ? [
+            "AdminDeploymentPhase: api",
+            "AnalyticsDeployment: enabled",
+            'AggregateMeasurementEnabled: "true"',
+            "MeasureTrustedApiId: djte2mdcw9",
+          ]
+        : []),
       "",
     ].join("\n"),
   );
