@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { acceptAggregateMeasurement } from "@/lib/analytics/aggregate";
 import { trustedViewerCountry } from "../src/country";
-import { handleMeasure, type MeasureDependencies, type MeasureEvent, type MeasureLog } from "../src/measure";
+import { DEMO_MEASURE_ORIGIN, handleMeasure, type MeasureDependencies, type MeasureEvent, type MeasureLog } from "../src/measure";
 import {
   COUNTER_UPDATE_EXPRESSION,
   type CounterUpdate,
@@ -121,6 +121,38 @@ describe("aggregate measurement handler", () => {
     expect(deps.dynamo.calls[0]?.Key.statKey).toBe("cc#FR");
     expect(deps.dynamo.calls[0]?.ExpressionAttributeValues).not.toHaveProperty(":pagePath");
     expect(deps.dynamo.calls[0]?.ExpressionAttributeValues).not.toHaveProperty(":source");
+  });
+
+  it("lets the demo browser read the response and drops a different site before any count", async () => {
+    const deps = dependencies();
+    const accepted = await handleMeasure(
+      event(
+        { pagePath: "/", landing: true },
+        { headers: { origin: DEMO_MEASURE_ORIGIN, "CloudFront-Viewer-Country": "FR" } },
+        true,
+        { country: "FR" },
+      ),
+      deps,
+    );
+    expect(accepted.statusCode).toBe(202);
+    expect(accepted.headers["access-control-allow-origin"]).toBe(DEMO_MEASURE_ORIGIN);
+    expect(deps.dynamo.calls.map((call) => call.ExpressionAttributeValues[":country"])).toEqual(["FR"]);
+
+    const foreign = await handleMeasure(
+      event(
+        { pagePath: "/about", landing: false, dedupKey: DEDUP_OTHER },
+        { headers: { origin: "https://evil.example", "CloudFront-Viewer-Country": "DE" } },
+        true,
+        { country: "DE" },
+      ),
+      deps,
+    );
+    expect(foreign.statusCode).toBe(403);
+    expect(parsed(foreign)).toEqual({ code: "rejected", retry: false, reason: "forbidden_origin" });
+    expect(foreign.headers).not.toHaveProperty("access-control-allow-origin");
+    expect(foreign.body).not.toContain("evil.example");
+    expect(deps.dynamo.calls).toHaveLength(1);
+    expect(JSON.stringify(deps.logs)).not.toContain("evil.example");
   });
 
   it("rejects forged country, source, device, and browser fields", async () => {

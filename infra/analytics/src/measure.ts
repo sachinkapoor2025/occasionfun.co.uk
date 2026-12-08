@@ -8,8 +8,15 @@
  */
 
 import { acceptAggregateMeasurement } from "@/lib/analytics/aggregate";
-import { trustedViewerCountry } from "./country";
+import { headerValue, trustedViewerCountry } from "./country";
 import { documentTrafficUpdates, storeAggregateMeasurement, type TrafficUpdate } from "./traffic-stats";
+
+/**
+ * The demo site origin. The browser sends this on the CloudFront request.
+ * A different Origin is refused so another site cannot use a simple POST
+ * to add a count. The value is not stored.
+ */
+export const DEMO_MEASURE_ORIGIN = "https://demo.d2oib89bmco9su.amplifyapp.com";
 
 export const MAX_MEASURE_BODY_BYTES = 8192;
 
@@ -28,7 +35,7 @@ export type MeasureEvent = {
 
 type MeasureResponse = {
   statusCode: number;
-  headers: { "content-type": string };
+  headers: Record<string, string>;
   body: string;
 };
 
@@ -49,11 +56,28 @@ export type MeasureDependencies = {
 function json(
   statusCode: number,
   body: { code: string; retry: false; reason?: string },
+  extraHeaders: Record<string, string> = {},
 ): MeasureResponse {
   return {
     statusCode,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...extraHeaders },
     body: JSON.stringify(body),
+  };
+}
+
+/**
+ * Lets the demo page read the POST response. The measurement API has no
+ * OPTIONS method, so the browser sends a safelisted content type and this
+ * header is what makes the response visible. Other origins receive neither
+ * the header nor a stored count.
+ */
+function browserHeaders(event: MeasureEvent, trustedApiId: string): Record<string, string> {
+  const trusted = trustedApiId.trim();
+  if (!trusted || event.requestContext?.apiId !== trusted) return {};
+  if (headerValue(event.headers, "origin") !== DEMO_MEASURE_ORIGIN) return {};
+  return {
+    "access-control-allow-origin": DEMO_MEASURE_ORIGIN,
+    vary: "Origin",
   };
 }
 
@@ -73,23 +97,30 @@ function decodeBody(event: MeasureEvent): string | null {
 }
 
 export async function handleMeasure(event: MeasureEvent, dependencies: MeasureDependencies): Promise<MeasureResponse> {
-  if (!dependencies.enabled) return json(204, { code: "disabled", retry: false });
+  const browser = browserHeaders(event, dependencies.trustedApiId);
+  if (!dependencies.enabled) return json(204, { code: "disabled", retry: false }, browser);
   if (event.requestContext?.http?.method !== "POST") {
-    return json(405, { code: "rejected", retry: false });
+    return json(405, { code: "rejected", retry: false }, browser);
   }
-  if (!dependencies.tableName) return json(503, { code: "unavailable", retry: false });
+  const trusted = dependencies.trustedApiId.trim();
+  const origin = headerValue(event.headers, "origin");
+  if (trusted && event.requestContext?.apiId === trusted && origin && origin !== DEMO_MEASURE_ORIGIN) {
+    dependencies.log({ code: "measure_rejected", requestId: requestId(event) });
+    return json(403, { code: "rejected", retry: false, reason: "forbidden_origin" });
+  }
+  if (!dependencies.tableName) return json(503, { code: "unavailable", retry: false }, browser);
 
   const raw = decodeBody(event);
   if (raw === null || Buffer.byteLength(raw) > MAX_MEASURE_BODY_BYTES) {
     dependencies.log({ code: "measure_rejected", requestId: requestId(event) });
-    return json(400, { code: "rejected", retry: false, reason: "invalid_body" });
+    return json(400, { code: "rejected", retry: false, reason: "invalid_body" }, browser);
   }
   let body: unknown;
   try {
     body = JSON.parse(raw) as unknown;
   } catch {
     dependencies.log({ code: "measure_rejected", requestId: requestId(event) });
-    return json(400, { code: "rejected", retry: false, reason: "invalid_body" });
+    return json(400, { code: "rejected", retry: false, reason: "invalid_body" }, browser);
   }
 
   const accepted = acceptAggregateMeasurement(body, {
@@ -98,20 +129,20 @@ export async function handleMeasure(event: MeasureEvent, dependencies: MeasureDe
   });
   if (!accepted.ok) {
     dependencies.log({ code: "measure_rejected", requestId: requestId(event) });
-    return json(400, { code: "rejected", retry: false, reason: accepted.reason });
+    return json(400, { code: "rejected", retry: false, reason: accepted.reason }, browser);
   }
 
   try {
     const stored = await storeAggregateMeasurement(dependencies.tableName, accepted.measurement, dependencies.dynamo);
-    if (stored === "duplicate") return json(202, { code: "accepted", retry: false });
+    if (stored === "duplicate") return json(202, { code: "accepted", retry: false }, browser);
     if (stored !== "stored") {
       dependencies.log({ code: "measure_failed", requestId: requestId(event) });
-      return json(503, { code: "unavailable", retry: false });
+      return json(503, { code: "unavailable", retry: false }, browser);
     }
-    return json(202, { code: "accepted", retry: false });
+    return json(202, { code: "accepted", retry: false }, browser);
   } catch {
     dependencies.log({ code: "measure_failed", requestId: requestId(event) });
-    return json(503, { code: "unavailable", retry: false });
+    return json(503, { code: "unavailable", retry: false }, browser);
   }
 }
 

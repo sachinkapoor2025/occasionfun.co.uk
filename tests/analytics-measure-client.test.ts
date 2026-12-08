@@ -339,7 +339,7 @@ describe("aggregate measure client", () => {
     expect(init.referrerPolicy).toBe("no-referrer");
     expect(init.body).toBe('{"pagePath":"/contact","landing":true}');
     expect(init.signal).toBeUndefined();
-    expect(init.headers).toEqual({ "content-type": "application/json" });
+    expect(init.headers).toEqual({ "content-type": "text/plain" });
   });
 });
 

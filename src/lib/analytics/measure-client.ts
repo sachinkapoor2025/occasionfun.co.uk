@@ -68,11 +68,14 @@ export function measureBody(
  * One POST. No second attempt is made from here.
  * referrerPolicy no-referrer keeps the document referrer off this request.
  * User-Agent and the connection address are not copied into the body.
+ * text/plain is CORS-safelisted. The measurement API accepts POST only, so
+ * application/json would be preflighted and refused before the count is made.
+ * The body is still the JSON measurement.
  */
 export function postMeasure(url: string, raw: string): Promise<MeasureResponse> {
   return fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "text/plain" },
     body: raw,
     keepalive: true,
     credentials: "omit",
